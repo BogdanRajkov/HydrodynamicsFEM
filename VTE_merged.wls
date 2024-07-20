@@ -66,9 +66,10 @@ GetPrefix[]:="ntype/"<>DimsToString[dims]<>"doping1e20_";
 (* ::Input::Initialization:: *)
 SetOptions[DensityPlot,defaults[dims]];
 SetOptions[StreamDensityPlot,defaults[dims]];
+SetSlipFactor[dims,0.001,0.1];
 (*SetPlotFunctions[length,width];*)
-GetBifluidSolve[Parameters,emesh[dims],DirichletBCs];
-GetVHESolve[Parameters,emesh[dims],DirichletBCs];
+GetBifluidSolve[Parameters,emesh[dims],DirichletBCs,SlipFactor];
+GetVHESolve[Parameters,emesh[dims],DirichletBCs,SlipFactor];
 
 
 (* ::Input::Initialization:: *)

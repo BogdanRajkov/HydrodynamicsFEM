@@ -147,18 +147,18 @@ Sum[#W0p[[j,i]]*Sqrt[#Ctot*#A[[i]]/#Teq]*Grad[T[x,y],{x,y}][[j]],{j,2}]
 +Sum[#Dups[[i,j]]*Sqrt[#A[[i]]*#A[[j]]]*Up[x,y][[i]],{j,2}]
 ,{i,2}]&;
 (*Bifluid*)
-ElectronMomentumConservation[T_?VarQ,Veff_?VarQ,Ue_?VecVarQ,Up_?VecVarQ]:=Table[
+ElectronMomentumConservation[T_?VarQ,Veff_?VarQ,Ue_?VecVarQ,Up_?VecVarQ,sf]:=Table[
 Sum[#W0e[[j,i]]*Sqrt[#Ctot*#G[[i]]/#Teq]*Grad[T[x,y],{x,y}][[j]]
 -#We[[j,i]]*Sqrt[#U*#G[[i]]]*Grad[Veff[x,y],{x,y}][[j]],{j,2}]
--SlipFactor[x,y]*Sum[#\[Eta]es[[i,j,k,l]]*H[Ue][[j,l,k]],{j,2},{k,2},{l,2}]
--SlipFactor[x,y]*Sum[#\[Eta]ed[[i,j,k,l]]*H[Up][[j,l,k]],{j,2},{k,2},{l,2}]
+-sf[x,y]*Sum[#\[Eta]es[[i,j,k,l]]*H[Ue][[j,l,k]],{j,2},{k,2},{l,2}]
+-sf[x,y]*Sum[#\[Eta]ed[[i,j,k,l]]*H[Up][[j,l,k]],{j,2},{k,2},{l,2}]
 +Sum[#Dues[[i,j]]*Sqrt[#G[[i]]*#G[[j]]]*Ue[x,y][[i]]
 +#Dued[[i,j]]*Sqrt[#G[[i]]*#A[[j]]]*Up[x,y][[i]],{j,2}],
 {i,2}]&;
-PhononMomentumConservation[T_?VarQ,Veff_?VarQ,Ue_?VecVarQ,Up_?VecVarQ]:=Table[
+PhononMomentumConservation[T_?VarQ,Veff_?VarQ,Ue_?VecVarQ,Up_?VecVarQ,sf]:=Table[
 Sum[#W0p[[j,i]]*Sqrt[#Ctot*#A[[i]]/#Teq]*Grad[T[x,y],{x,y}][[j]],{j,2}]
--SlipFactor[x,y]*Sum[#\[Eta]ps[[i,j,k,l]]*H[Up][[j,l,k]],{j,2},{k,2},{l,2}]
--SlipFactor[x,y]*Sum[#\[Eta]pd[[i,j,k,l]]*H[Ue][[j,l,k]],{j,2},{k,2},{l,2}]
+-sf[x,y]*Sum[#\[Eta]ps[[i,j,k,l]]*H[Up][[j,l,k]],{j,2},{k,2},{l,2}]
+-sf[x,y]*Sum[#\[Eta]pd[[i,j,k,l]]*H[Ue][[j,l,k]],{j,2},{k,2},{l,2}]
 +Sum[#Dups[[i,j]]*Sqrt[#A[[i]]*#A[[j]]]*Up[x,y][[i]]
 +#Dupd[[i,j]]*Sqrt[#A[[i]]*#G[[j]]]*Ue[x,y][[i]],{j,2}],
 {i,2}]&;
@@ -192,12 +192,12 @@ InterpolationOrderHelper[vars_] :=
             vars
         ] // Flatten;
 
-GetBifluidSolve[params_, emesh_, bcs_] :=
+GetBifluidSolve[params_, emesh_, bcs_, sf_] :=
     (
         ClearAll[BifluidSolve];
         BifluidSolve[vars_, \[Delta]T_?NumericQ, \[Delta]V_?NumericQ] := NDSolveValue[
             {{(EnergyConservation @@ #1)[#2], (ChargeConservation @@ #1)[#2], (ElectronMomentumConservation
-             @@ #1)[#2], (PhononMomentumConservation @@ #1)[#2]} == {0, 0, {0, 0},
+             @@ Append[#1,sf])[#2], (PhononMomentumConservation @@ Append[#1,sf])[#2]} == {0, 0, {0, 0},
              {0, 0}}, (bcs[##, \[Delta]T, \[Delta]V]& @@ #1)[#2]}&[vars, params], FlattenVars[
             vars], {x, y} \[Element] emesh, Method -> {"FiniteElement", "InterpolationOrder"
              -> InterpolationOrderHelper[vars], "IntegrationOrder" -> 5}];
@@ -207,7 +207,7 @@ GetVHESolve[params_,emesh_,bcs_] :=
     (
         ClearAll[VHESolve];
         VHESolve[vars_, \[Delta]T_?NumericQ] := NDSolveValue[{{(EnergyConservation
-             @@ #1)[#2], (PhononMomentumConservation @@ #1)[#2]} == {0, {0, 0}}, 
+             @@ #1)[#2], (PhononMomentumConservation @@ Append[#1,sf])[#2]} == {0, {0, 0}}, 
             (bcs[##, \[Delta]T]& @@ #1)[#2]}& @@ {vars, params}, FlattenVars[vars
             ], {x, y} \[Element] emesh, Method -> {"FiniteElement", "InterpolationOrder"
              -> InterpolationOrderHelper[vars], "IntegrationOrder" -> 5}];
