@@ -10,12 +10,14 @@ defaults::usage = "Default settings for plots.";
 SetPlotFunctions::usage = "Set correct dimensions for plot functions.";
 PlotAlong::usage = "";
 PlotAcross::usage = "";
+SlipFactor::usage = "";
+SetSlipFactor::usage = "";
 
 Begin["`Private`"];
 
 
 (* ::Section::Initialization:: *)
-(*(*(*(*Definition of the sample*)*)*)*)
+(*(*(*(*(*Definition of the sample*)*)*)*)*)
 
 
 VarQ=MatchQ[Head[#],Symbol]&;
@@ -38,13 +40,13 @@ Disk[diskCentre[a,R],R],
 Rectangle[{-a,-b},{a,b}],
 Disk[diskCentre[a,R],R-viscBound],Rectangle[{-a+viscBound,-b+viscBound},{a-viscBound,b-viscBound}],
 Rectangle[{a/2,-3opening[a,R]/4},{a+R/2,3opening[a,R]/4}]}];
-SetSlipFactor[a_,b_,R_,slipLength_,viscBound_]:=(
-(slipFactor[x_,y_]:=
+SetSlipFactor[{a_,b_,R_},slipLength_,viscBound_]:=(
+(SlipFactor[x_,y_]:=
 If[RegionMember[#,{x,y}],slipLength,1];)&@totalBoundary[a,b,R,viscBound]);
 
 
 (* ::Section::Initialization:: *)
-(*(*(*(*Boundary Conditions*)*)*)*)
+(*(*(*(*(*Boundary Conditions*)*)*)*)*)
 
 
 (* ::Input::Initialization::"Tags"-><|"PrefixPlus" -> <|Enabled -> False|>|>:: *)

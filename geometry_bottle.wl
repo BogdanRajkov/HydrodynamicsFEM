@@ -10,12 +10,14 @@ defaults::usage = "Default settings for plots.";
 SetPlotFunctions::usage = "";
 PlotAlong::usage = "";
 PlotAcross::usage = "";
+SlipFactor::usage = "";
+SetSlipFactor::usage = "";
 
 Begin["`Private`"];
 
 
 (* ::Section::Initialization:: *)
-(*(*(*(*Definition of the sample*)*)*)*)
+(*(*(*(*(*Definition of the sample*)*)*)*)*)
 
 
 VarQ=MatchQ[Head[#],Symbol]&;
@@ -24,7 +26,7 @@ U[Ux_,Uy_]:={Ux[#1,#2], Uy[#1,#2]}&;
 
 
 (* ::Text::Initialization:: *)
-(*(*(*(*Definition of the sample, which is infinite in the z direction. Dimensions are in micrometer and correspond to the maximum of the hydrodynamic effects in graphite,  see [M. Simoncelli, N. Marzari, and A. Cepellotti, Phys. Rev. X 10, 011019 (2020)] for details.*)*)*)*)
+(*(*(*(*(*Definition of the sample, which is infinite in the z direction. Dimensions are in micrometer and correspond to the maximum of the hydrodynamic effects in graphite,  see [M. Simoncelli, N. Marzari, and A. Cepellotti, Phys. Rev. X 10, 011019 (2020)] for details.*)*)*)*)*)
 
 
 (* ::Input::Initialization:: *)
@@ -35,7 +37,7 @@ MainShape[length_, width_] :=
 
 
 (* ::Text::Initialization:: *)
-(*(*(*(*We smoothen the corners at (3,3)\[Mu]m and (3,6)\[Mu]m with small circles, to reduce the numerical noise*)*)*)*)
+(*(*(*(*(*We smoothen the corners at (3,3)\[Mu]m and (3,6)\[Mu]m with small circles, to reduce the numerical noise*)*)*)*)*)
 
 
 (* ::Input::Initialization:: *)
@@ -61,7 +63,7 @@ ToAddLow[l_, w_, r_] :=
 
 
 (* ::Text::Initialization:: *)
-(*(*(*(*Definition of the domain \[CapitalOmega] where we solve the viscous heat equations*)*)*)*)
+(*(*(*(*(*Definition of the domain \[CapitalOmega] where we solve the viscous heat equations*)*)*)*)*)
 
 
 (* ::Input::Initialization:: *)
@@ -74,9 +76,11 @@ emesh[{l_, w_}] :=
          AccuracyGoal -> 5, MeshQualityGoal -> 1, "BoundaryMeshGenerator" -> 
         {"BoundaryDiscretizeRegion"}];
 
+SetSlipFactor[args__]:=(SlipFactor[x,y]:=1;);
+
 
 (* ::Section::Initialization:: *)
-(*(*(*(*Boundary Conditions*)*)*)*)
+(*(*(*(*(*Boundary Conditions*)*)*)*)*)
 
 
 (* ::Input::Initialization::"Tags"-><|"PrefixPlus" -> <|Enabled -> False|>|>:: *)

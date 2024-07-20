@@ -21,7 +21,7 @@ Begin["`Private`"];
 
 
 (* ::Title::Initialization:: *)
-(*(*(*(*(*Steady-state solution of the viscous thermoelectric equations*)*)*)*)*)
+(*(*(*(*(*(*Steady-state solution of the viscous thermoelectric equations*)*)*)*)*)*)
 
 
 (* ::Input::Initialization:: *)
@@ -35,7 +35,7 @@ U[Ux_,Uy_]:={Ux[#1,#2], Uy[#1,#2]}&;
 
 
 (* ::Section::Initialization:: *)
-(*(*(*(*(*Input from CSV file*)*)*)*)*)
+(*(*(*(*(*(*Input from CSV file*)*)*)*)*)*)
 
 
 (* ::Input::Initialization:: *)
@@ -107,11 +107,11 @@ BallPar
 
 
 (* ::Section::Initialization:: *)
-(*(*(*(*(*Defining and solving the VTE*)*)*)*)*)
+(*Defining and solving the VTE*)
 
 
 (* ::Text::Initialization:: *)
-(*(*(*(*(*(*Viscous heat equations in the steady-state, see Eqs. (111-114) of [J. Coulter, B. Rajkov, M. Simoncelli, WIP (2024)]*)*)*)*)*)*)
+(*Viscous heat equations in the steady-state, see Eqs. (111-114) of [J. Coulter, B. Rajkov, M. Simoncelli, WIP (2024)]*)
 
 
 (* ::Input::Initialization:: *)
@@ -150,15 +150,15 @@ Sum[#W0p[[j,i]]*Sqrt[#Ctot*#A[[i]]/#Teq]*Grad[T[x,y],{x,y}][[j]],{j,2}]
 ElectronMomentumConservation[T_?VarQ,Veff_?VarQ,Ue_?VecVarQ,Up_?VecVarQ]:=Table[
 Sum[#W0e[[j,i]]*Sqrt[#Ctot*#G[[i]]/#Teq]*Grad[T[x,y],{x,y}][[j]]
 -#We[[j,i]]*Sqrt[#U*#G[[i]]]*Grad[Veff[x,y],{x,y}][[j]],{j,2}]
--Sum[#\[Eta]es[[i,j,k,l]]*H[Ue][[j,l,k]],{j,2},{k,2},{l,2}]
--Sum[#\[Eta]ed[[i,j,k,l]]*H[Up][[j,l,k]],{j,2},{k,2},{l,2}]
+-SlipFactor[x,y]*Sum[#\[Eta]es[[i,j,k,l]]*H[Ue][[j,l,k]],{j,2},{k,2},{l,2}]
+-SlipFactor[x,y]*Sum[#\[Eta]ed[[i,j,k,l]]*H[Up][[j,l,k]],{j,2},{k,2},{l,2}]
 +Sum[#Dues[[i,j]]*Sqrt[#G[[i]]*#G[[j]]]*Ue[x,y][[i]]
 +#Dued[[i,j]]*Sqrt[#G[[i]]*#A[[j]]]*Up[x,y][[i]],{j,2}],
 {i,2}]&;
 PhononMomentumConservation[T_?VarQ,Veff_?VarQ,Ue_?VecVarQ,Up_?VecVarQ]:=Table[
 Sum[#W0p[[j,i]]*Sqrt[#Ctot*#A[[i]]/#Teq]*Grad[T[x,y],{x,y}][[j]],{j,2}]
--Sum[#\[Eta]ps[[i,j,k,l]]*H[Up][[j,l,k]],{j,2},{k,2},{l,2}]
--Sum[#\[Eta]pd[[i,j,k,l]]*H[Ue][[j,l,k]],{j,2},{k,2},{l,2}]
+-SlipFactor[x,y]*Sum[#\[Eta]ps[[i,j,k,l]]*H[Up][[j,l,k]],{j,2},{k,2},{l,2}]
+-SlipFactor[x,y]*Sum[#\[Eta]pd[[i,j,k,l]]*H[Ue][[j,l,k]],{j,2},{k,2},{l,2}]
 +Sum[#Dups[[i,j]]*Sqrt[#A[[i]]*#A[[j]]]*Up[x,y][[i]]
 +#Dupd[[i,j]]*Sqrt[#A[[i]]*#G[[j]]]*Ue[x,y][[i]],{j,2}],
 {i,2}]&;
@@ -167,7 +167,7 @@ MomentumConservation[T_?VarQ,Veff_?VarQ,U_?VecVarQ]:=0;
 
 
 (* ::Section::Initialization:: *)
-(*(*(*(*(*(*Numerical Solver*)*)*)*)*)*)
+(*Numerical Solver*)
 
 
 (* ::Input::Initialization:: *)
@@ -215,7 +215,7 @@ GetVHESolve[params_,emesh_,bcs_] :=
 
 
 (* ::Section::Initialization:: *)
-(*(*(*(*(*(*Plot Settings*)*)*)*)*)*)
+(*Plot Settings*)
 
 
 (* ::Input::Initialization:: *)
