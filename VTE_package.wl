@@ -138,8 +138,8 @@ EnergyConservation[T,Veff]@#
 (* ::Input::Initialization:: *)
 ClearAll[ElectronMomentumConservation,PhononMomentumConservation,MomentumConservation]
 (*Diffusive*)
-ElectronMomentumConservation[T_?VarQ,Veff_?VarQ]:={0,0}&;
-PhononMomentumConservation[T_?VarQ,Veff_?VarQ]:={0,0}&;
+ElectronMomentumConservation[T_?VarQ,Veff_?VarQ,sf_]:={0,0}&;
+PhononMomentumConservation[T_?VarQ,Veff_?VarQ,sf_]:={0,0}&;
 (*VHE*)
 PhononMomentumConservation[T_?VarQ,Up_?VecVarQ]:=Table[
 Sum[#W0p[[j,i]]*Sqrt[#Ctot*#A[[i]]/#Teq]*Grad[T[x,y],{x,y}][[j]],{j,2}]
@@ -147,7 +147,7 @@ Sum[#W0p[[j,i]]*Sqrt[#Ctot*#A[[i]]/#Teq]*Grad[T[x,y],{x,y}][[j]],{j,2}]
 +Sum[#Dups[[i,j]]*Sqrt[#A[[i]]*#A[[j]]]*Up[x,y][[i]],{j,2}]
 ,{i,2}]&;
 (*Bifluid*)
-ElectronMomentumConservation[T_?VarQ,Veff_?VarQ,Ue_?VecVarQ,Up_?VecVarQ,sf]:=Table[
+ElectronMomentumConservation[T_?VarQ,Veff_?VarQ,Ue_?VecVarQ,Up_?VecVarQ,sf_]:=Table[
 Sum[#W0e[[j,i]]*Sqrt[#Ctot*#G[[i]]/#Teq]*Grad[T[x,y],{x,y}][[j]]
 -#We[[j,i]]*Sqrt[#U*#G[[i]]]*Grad[Veff[x,y],{x,y}][[j]],{j,2}]
 -sf[x,y]*Sum[#\[Eta]es[[i,j,k,l]]*H[Ue][[j,l,k]],{j,2},{k,2},{l,2}]
@@ -155,7 +155,7 @@ Sum[#W0e[[j,i]]*Sqrt[#Ctot*#G[[i]]/#Teq]*Grad[T[x,y],{x,y}][[j]]
 +Sum[#Dues[[i,j]]*Sqrt[#G[[i]]*#G[[j]]]*Ue[x,y][[i]]
 +#Dued[[i,j]]*Sqrt[#G[[i]]*#A[[j]]]*Up[x,y][[i]],{j,2}],
 {i,2}]&;
-PhononMomentumConservation[T_?VarQ,Veff_?VarQ,Ue_?VecVarQ,Up_?VecVarQ,sf]:=Table[
+PhononMomentumConservation[T_?VarQ,Veff_?VarQ,Ue_?VecVarQ,Up_?VecVarQ,sf_]:=Table[
 Sum[#W0p[[j,i]]*Sqrt[#Ctot*#A[[i]]/#Teq]*Grad[T[x,y],{x,y}][[j]],{j,2}]
 -sf[x,y]*Sum[#\[Eta]ps[[i,j,k,l]]*H[Up][[j,l,k]],{j,2},{k,2},{l,2}]
 -sf[x,y]*Sum[#\[Eta]pd[[i,j,k,l]]*H[Ue][[j,l,k]],{j,2},{k,2},{l,2}]

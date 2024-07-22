@@ -76,7 +76,7 @@ emesh[{l_, w_}] :=
          AccuracyGoal -> 5, MeshQualityGoal -> 1, "BoundaryMeshGenerator" -> 
         {"BoundaryDiscretizeRegion"}];
 
-SetSlipFactor[args__]:=(SlipFactor[x,y]:=1;);
+SetSlipFactor[args__]:=(SlipFactor[x_,y_]:=1;);
 
 
 (* ::Section::Initialization:: *)

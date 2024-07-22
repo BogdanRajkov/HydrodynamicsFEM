@@ -30,7 +30,7 @@ diskCentre[a_,R_]:={a+R-.2,0};
 \[CapitalOmega][{a_,b_,R_}]:=RegionUnion[Disk[diskCentre[a,R],R],Rectangle[{-a,-b},{a,b}]];
 emesh[{a_,b_,R_}]:=ToElementMesh[\[CapitalOmega][{a,b,R}],
 "MaxCellMeasure"->{"Length"->R/10.0},
-AccuracyGoal-> 1,MeshQualityGoal->1];
+AccuracyGoal->6,MeshQualityGoal->1];
 
 ClearAll[slipFactor,totalBoundary,setSlipFactor];
 opening[a_,R_]:=(R^2-(diskCentre[a,R][[1]]-a)^2)^0.5;

@@ -5,10 +5,13 @@
 (*Steady-state solution of the viscous thermoelectric equations*)
 
 dir = DirectoryName @ $InputFileName;
+Print["Directory: " <> dir]
 
 (* ::Input::Initialization:: *)
-Get[dir<>"geometry_bottle.wl"];
+Get[dir<>"geometry_tunnel.wl"];
 Get[dir<>"VTE_package.wl"];
+(*PacletInstall[dir<>"hessian.paclet"]
+Print[Hessian[x*Cos[y],{x,y}]]*)
 
 
 (* ::Chapter:: *)
@@ -28,14 +31,17 @@ path="../../graphite/CoupledTransportData/"<>doping<>"/70K/";*)
 DataDirectory = dir;
 Data=Import[DataDirectory<>"/coupled_transport_isotropic.csv", "Dataset", HeaderLines->{0,1}];
 Parameters=Composition[AddAlpha,ImportCSV][Data];
-dims = {15,9};
+(*dims = {2,1.2};
+{length, width} = dims;*)
+dims={1,1,1};
 AssociateTo[Parameters,"NoMarkers"->Max[NDSolve`FEM`ElementMarkers[emesh[dims]["BoundaryElements"]]]]
 (*{length,width}={10,6}*0.2;*)
+Print["Import done."]
 
 
 (* ::Input::Initialization:: *)
- {\[Delta]T,\[Delta]V,suffix}={0.,.5*10^-3, "_voltage"};
-(*{\[Delta]T,\[Delta]V,suffix}={10.,0.,"_temp"};*)
+(*{\[Delta]T,\[Delta]V,suffix}={0.,.5*10^-3, "_voltage"};*)
+{\[Delta]T,\[Delta]V,suffix}={10.,0.,"_temp"};
 (*{\[Delta]T,\[Delta]V,suffix}={10.,.5*10^-3,"_combined"};*)
 
 
@@ -75,6 +81,10 @@ GetVHESolve[Parameters,emesh[dims],DirichletBCs,SlipFactor];
 (* ::Input::Initialization:: *)
 bcString="\[Delta]T: "<>ToString[\[Delta]T]<>", \[Delta]V: "<>ToString[ScientificForm[\[Delta]V,NumberFormat->((#1<>"E"<>#3)&)]];
 
+(*Print[BifluidVTE`Private`EnergyConservation[T,V,U[ex,ey],U[px,py]][Parameters]]
+Print[BifluidVTE`Private`ChargeConservation[T,V,U[ex,ey],U[px,py]][Parameters]]
+Print[BifluidVTE`Private`ElectronMomentumConservation[T,V,U[ex,ey],U[px,py],SlipFactor][Parameters]]
+Print[BifluidVTE`Private`PhononMomentumConservation[T,V,U[ex,ey],U[px,py],SlipFactor][Parameters]]*)
 
 Print["Solving VTE."]
 (* ::Input::Initialization:: *)
@@ -102,7 +112,6 @@ JDiff[x_,y_]=-(#\[Sigma] . Grad[V0Diff[x,y],{x,y}] +
 (#\[Sigma].#Seebeck) . Grad[T0Diff[x,y],{x,y}])*10^-6&@Parameters;(*A/(\[Mu]m)^2*) 
 QT[x_,y_]=-#\[Kappa] . Grad[T0[x,y],{x,y}]*10^-6&@Parameters;
 
-
 (*temperature=Plot[{T0Diff[x,width/2],T0[x,width/2]},{x,0,length},
 "PlotLabel"->"Temperature\n"<>bcString,
 PlotStyle->{Red,Green},
@@ -115,23 +124,31 @@ elVel=PlotAlong[{Uel0[#1,#2][[1]]}&,"PlotLabel"->"Electron Velocity \n"<>bcStrin
 phVel=PlotAlong[{Uph0[#1,#2][[1]]}&,"PlotLabel"->"Phonon Velocity \n"<>bcString];
 Grid[{{temperature,effPotential},{elVel,phVel}}]*)
 
-(*MaxAlong[f_]:=Max[Table[f[x,width/2],{x,0,length,length/500}]];
+(*Print["Calculating stats."];
+MaxAlong[f_]:=Max[Table[f[x,width/2],{x,0,length,length/500}]];
 MaxDeviation[f_,g_] := Max[Table[Abs[f[x,width/2]-g[x,width/2]],{x,0,length,length/500}]];
-MaxAlong[Uel0[#1,#2][[1]]&];
-MaxAlong[Uph0[#1,#2][[1]]&];
+Print[MaxAlong[Uel0[#1,#2][[1]]&]];
+Print[MaxAlong[Uph0[#1,#2][[1]]&]];
+Print["Exporting."];
 Export[dir<>"results.csv",{
 {"maxTemperatureDeviation", MaxDeviation[T0,T0Diff]},
 {"maxPotentialDeviation", MaxDeviation[V0,V0Diff]},
 {"maxElectronVelocity",MaxAlong[Uel0[#1,#2][[1]]&]},
 {"maxPhononVelocity",MaxAlong[Uph0[#1,#2][[1]]&]}
-}];*)
+}];
+Print["Done."];*)
 
 
 (* ::Section:: *)
 (*Export images*)
 
-
 (*ExportPlot["2D_charge_plot.svg",totChargePlot];
 ExportPlot["2D_heat_plot.svg",totHeatPlot];
 ExportPlot["charge_profile.svg",chargeProfileSimplified];
 ExportPlot["plots/heat_profile.svg",heatProfile];*)
+
+Print["Exporting solutions..."];
+points = T0["Coordinates"][[1]]["Coordinates"];
+exportData = {#[[1]], #[[2]], T0@@#, V0@@#, Uel0@@#, Uph0@@#}& /@ points;
+Export[dir<>"solutions.csv",exportData,"TableHeadings"->{"x", "y", "T", "Veff", "u_e", "u_p"}];
+Print["Done."];
