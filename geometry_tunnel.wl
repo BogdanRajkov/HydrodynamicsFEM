@@ -93,10 +93,3 @@ PlotAcross[var_,x_,opt___]:=Plot[var[diskCentre[a,R]-R*Cos[\[Theta]],diskCentre[
 
 End[];
 EndPackage[];
-
-
-{a,b,R,d}={0.5,1.25,1,0.01};
-dims={a,b,R,d};
-
-
-emesh[dims]["Wireframe"["MeshElement"->"BoundaryElements","MeshElementMarkerStyle"->Black]]
