@@ -17,7 +17,7 @@ Begin["`Private`"];
 
 
 (* ::Section::Initialization:: *)
-(*(*(*(*(*Definition of the sample*)*)*)*)*)
+(*(*(*(*(*(*Definition of the sample*)*)*)*)*)*)
 
 
 VarQ=MatchQ[Head[#],Symbol]&;
@@ -25,28 +25,31 @@ VecVarQ[x_]:=MatchQ[Head[x@@{y,z}],List];
 U[Ux_,Uy_]:={Ux[#1,#2], Uy[#1,#2]}&;
 
 
+ClearAll[diskCentre,\[CapitalOmega],emesh]
+
+
 (* ::Input::Initialization:: *)
-diskCentre[a_,R_]:={a+R-.2,0};
-\[CapitalOmega][{a_,b_,R_}]:=RegionUnion[Disk[diskCentre[a,R],R],Rectangle[{-a,-b},{a,b}]];
-emesh[{a_,b_,R_}]:=ToElementMesh[\[CapitalOmega][{a,b,R}],
+diskCentre[a_,R_,d_]:={a+R-d,0};
+\[CapitalOmega][{a_,b_,R_,d_}]:=RegionUnion[Disk[diskCentre[a,R,d],R],Rectangle[{-a,-b},{a,b}]];
+emesh[{a_,b_,R_,d_}]:=ToElementMesh[\[CapitalOmega][{a,b,R,d}],
 "MaxCellMeasure"->{"Length"->R/10.0},
 AccuracyGoal->6,MeshQualityGoal->1];
 
 ClearAll[slipFactor,totalBoundary,setSlipFactor];
 opening[a_,R_]:=(R^2-(diskCentre[a,R][[1]]-a)^2)^0.5;
-totalBoundary[a_,b_,R_,viscBound_]:=
+totalBoundary[a_,b_,R_,d_viscBound _]:=
 BooleanRegion[(#1||#2)&&!(#3||#4||#5)&,{
-Disk[diskCentre[a,R],R],
+Disk[diskCentre[a,R,d],R],
 Rectangle[{-a,-b},{a,b}],
-Disk[diskCentre[a,R],R-viscBound],Rectangle[{-a+viscBound,-b+viscBound},{a-viscBound,b-viscBound}],
+Disk[diskCentre[a,R,d],R-viscBound],Rectangle[{-a+viscBound,-b+viscBound},{a-viscBound,b-viscBound}],
 Rectangle[{a/2,-3opening[a,R]/4},{a+R/2,3opening[a,R]/4}]}];
-SetSlipFactor[{a_,b_,R_},slipLength_,viscBound_]:=(
+SetSlipFactor[{a_,b_,R_,d_},slipLength_,viscBound_]:=(
 (SlipFactor[x_,y_]:=
-If[RegionMember[#,{x,y}],slipLength,1];)&@totalBoundary[a,b,R,viscBound]);
+If[RegionMember[#,{x,y}],slipLength,1];)&@totalBoundary[a,b,R,d,viscBound]);
 
 
 (* ::Section::Initialization:: *)
-(*(*(*(*(*Boundary Conditions*)*)*)*)*)
+(*(*(*(*(*(*Boundary Conditions*)*)*)*)*)*)
 
 
 (* ::Input::Initialization::"Tags"-><|"PrefixPlus" -> <|Enabled -> False|>|>:: *)
@@ -79,14 +82,21 @@ DirichletCondition[{Veff[x,y]==-\[Delta]V,T[x,y]==#Teq-\[Delta]T},ElementMarker=
 DirichletCondition[{Veff[x,y]==+\[Delta]V,T[x,y]==#Teq+\[Delta]T},ElementMarker==#NoMarkers]}&;
 
 
-defaults[{a_,b_,R_}]:={
+defaults[{a_,b_,R_,d_}]:={
 AspectRatio->#2/#1,ImageSize->{#1*50,#2*50},Axes-> True,
 AxesOrigin->{0,0},PlotRange->{{-b,diskCentre[a,R][[1]]+R},{-#2,#2}},FrameLabel->{"x (\[Mu]m)","y (\[Mu]m)"},
 LabelStyle->Directive[12,Black,Plain]}&@@{R+b,R};
-SetPlotFunctions[{a_,b_,R_}]:=(ClearAll[PlotAlong,PlotAcross];
+SetPlotFunctions[{a_,b_,R_,d_}]:=(ClearAll[PlotAlong,PlotAcross];
 PlotAlong[var_,opt___]:=Plot[var[diskCentre[a,R],y],{y,-R,R},opt];
 PlotAcross[var_,x_,opt___]:=Plot[var[diskCentre[a,R]-R*Cos[\[Theta]],diskCentre[a,R]-R*Sin[\[Theta]]],{\[Theta],0,2*Pi},opt]);
 
 
 End[];
 EndPackage[];
+
+
+{a,b,R,d}={0.5,1.25,1,0.01};
+dims={a,b,R,d};
+
+
+emesh[dims]["Wireframe"["MeshElement"->"BoundaryElements","MeshElementMarkerStyle"->Black]]
