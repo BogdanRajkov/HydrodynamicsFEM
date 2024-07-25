@@ -17,7 +17,7 @@ Begin["`Private`"];
 
 
 (* ::Section::Initialization:: *)
-(*(*(*(*(*(*Definition of the sample*)*)*)*)*)*)
+(*(*(*(*(*(*(*Definition of the sample*)*)*)*)*)*)*)
 
 
 VarQ=MatchQ[Head[#],Symbol]&;
@@ -37,7 +37,7 @@ AccuracyGoal->6,MeshQualityGoal->1];
 
 ClearAll[slipFactor,totalBoundary,setSlipFactor];
 opening[a_,R_]:=(R^2-(diskCentre[a,R][[1]]-a)^2)^0.5;
-totalBoundary[a_,b_,R_,d_viscBound _]:=
+totalBoundary[a_,b_,R_,d_,viscBound_]:=
 BooleanRegion[(#1||#2)&&!(#3||#4||#5)&,{
 Disk[diskCentre[a,R,d],R],
 Rectangle[{-a,-b},{a,b}],
@@ -49,7 +49,7 @@ If[RegionMember[#,{x,y}],slipLength,1];)&@totalBoundary[a,b,R,d,viscBound]);
 
 
 (* ::Section::Initialization:: *)
-(*(*(*(*(*(*Boundary Conditions*)*)*)*)*)*)
+(*(*(*(*(*(*(*Boundary Conditions*)*)*)*)*)*)*)
 
 
 (* ::Input::Initialization::"Tags"-><|"PrefixPlus" -> <|Enabled -> False|>|>:: *)
