@@ -2,3 +2,4 @@ nohup.out
 results.csv*
 solutions.*
 parameter_sweep/a*
+parameter_sweep/out.log
