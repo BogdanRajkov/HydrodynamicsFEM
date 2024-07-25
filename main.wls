@@ -149,6 +149,6 @@ ExportPlot["plots/heat_profile.svg",heatProfile];*)
 
 Print["Exporting solutions..."];
 points = T0["Coordinates"][[1]]["Coordinates"];
-exportData = {#[[1]], #[[2]], T0@@#, V0@@#, Uel0@@#, Uph0@@#}& /@ points;
-Export[dir<>"solutions.csv",exportData,"TableHeadings"->{"x", "y", "T", "Veff", "u_e", "u_p"}];
+exportData = {#[[1]], #[[2]], T0@@#, V0@@#, (Uel0@@#)[[1]], (Uel0@@#)[[2]], (Uph0@@#)[[1]], (Uph0@@#)[[2]]}& /@ points;
+Export[dir<>"solutions.csv",exportData,"TableHeadings"->{"x", "y", "T", "Veff", "u_ex", "u_ey", "u_px", "u_py"}];
 Print["Done."];

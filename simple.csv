@@ -1,0 +1,17 @@
+temperature,K,1
+seebeckCoefficient,V / K,"{{1, 0}, {0, 1}}"
+thermalConductivity,W / m / K,"{{1, 0}, {0, 1}}"
+electricalConductivity,S / m,"{{1, 0}, {0, 1}}"
+electronViscosity,Pa s,"{{{{3, 0}, {0, 1}}, {{0, 1}, {1, 0}}}, {{{0, 1}, {1, 0}}, {{1, 0}, {0, 3}}}}"
+phononViscosity,Pa s,"{{{{3, 0}, {0, 1}}, {{0, 1}, {1, 0}}}, {{{0, 1}, {1, 0}}, {{1, 0}, {0, 3}}}}"
+dragViscosity,Pa s,"{{{{3, 0}, {0, 1}}, {{0, 1}, {1, 0}}}, {{{0, 1}, {1, 0}}, {{1, 0}, {0, 3}}}}"
+electronMomentumDissipationRate,s^{-1},"{{1, 0}, {0, 1}}"
+phononMomentumDissipationRate,s^{-1},"{{1, 0}, {0, 1}}"
+dragMomentumDissipationRate,s^{-1},"{{1, 0}, {0, 1}}"
+phononSpecificMomentum,kg/m/(mum)^2,"{1, 1}"
+electronSpecificMomentum,kg/m/(mum)^2,"{1, 1}"
+chargeVelocityTensor,m/s,"{{1, 0}, {0, 1}}"
+phononEnergyVelocityTensor,m/s,"{{1, 0}, {0, 1}}"
+electronEnergyVelocityTensor,m/s,"{{1, 0}, {0, 1}}"
+U,Coulomb$^2$/(m$^3$*J),1
+specificHeat,J / K / m^3,1
