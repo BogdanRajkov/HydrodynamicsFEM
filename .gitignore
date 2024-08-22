@@ -1,6 +1,7 @@
 nohup.out
 results.csv*
 solutions.*
-parameter_sweep/a*
+parameter_sweep/first*
 parameter_sweep/R*
 parameter_sweep/out.log
+parameter_sweep/mesh-*

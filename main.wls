@@ -5,45 +5,29 @@
 (*Steady-state solution of the viscous thermoelectric equations*)
 
 dir = DirectoryName @ $InputFileName;
+DataDirectory = dir <> "/../../"
 Print["Directory: " <> dir]
 
 (* ::Input::Initialization:: *)
-Get[dir<>"geometry_tunnel.wl"];
-Get[dir<>"VTE_package.wl"];
-(*PacletInstall[dir<>"hessian.paclet"]
-Print[Hessian[x*Cos[y],{x,y}]]*)
-
+Get[DataDirectory<>"geometry_tunnel.wl"];
+Get[DataDirectory<>"VTE_package.wl"];
 
 (* ::Chapter:: *)
 (*Main*)
-
 
 (* ::Input::Initialization:: *)
 ClearAll[path,DataDirectory,Data,length,width];
 ClearAll[T,V,Uex,Uey,Upx,Upy,T0,V0,Uex0,Uey0,Upx0,Upy0,Uel0,Uph0,T0Diff,V0Diff,TVHE,UphVHE,UpxVHE,UpyVHE];
 ClearAll[Qdelta,QEl,QPh,QTot,Jdelta,JD,JTot];
-ClearAll[PlotAlong,PlotAcross,ExportPlot];
-
 
 (* ::Input::Initialization:: *)
-(*doping="ntype/1e20";
-path="../../graphite/CoupledTransportData/"<>doping<>"/70K/";*)
-DataDirectory = dir;
 Data=Import[DataDirectory<>"/coupled_transport_isotropic.csv", "Dataset", HeaderLines->{0,1}];
 Parameters=Composition[AddAlpha,ImportCSV][Data];
-(*dims = {2,1.2};
-{length, width} = dims;*)
-dims={1,1,1};
-AssociateTo[Parameters,"NoMarkers"->Max[NDSolve`FEM`ElementMarkers[emesh[dims]["BoundaryElements"]]]]
-(*{length,width}={10,6}*0.2;*)
-Print["Import done."]
-
-
-(* ::Input::Initialization:: *)
-(*{\[Delta]T,\[Delta]V,suffix}={0.,.5*10^-3, "_voltage"};*)
-{\[Delta]T,\[Delta]V,suffix}={10.,0.,"_temp"};
-(*{\[Delta]T,\[Delta]V,suffix}={10.,.5*10^-3,"_combined"};*)
-
+BallisticData=Import[DataDirectory<>"/specific_ballistic_corrections.csv", "Dataset", HeaderLines->{0,1}];
+BallisticParameters=ImportBallistic[BallisticData];
+AssociateTo[Parameters,"NoMarkers"->Max[NDSolve`FEM`ElementMarkers[emesh[dims]["BoundaryElements"]]]];
+AddCorrection[Parameters,BallisticParameters,dims,#]& /@ {"\[Sigma]", "\[Kappa]", "\[Alpha]", "\[Eta]es", "\[Eta]ps", "Dues", "Dups"};
+Print["Import and ballistic corrections done."];
 
 (* ::Input::Initialization:: *)
 (*Checking DDN parameters*)
@@ -61,12 +45,6 @@ Inverse[\[Gamma]]*ElMomMatrix/Parameters["Dues"][[1,1]]
 Inverse[\[Gamma]]*PhMomMatrix/Parameters["Dups"][[1,1]]
 Print["Electron length:",Sqrt[#\[Eta]es[[1,1,1,1]]/(#Dues[[1,1]]*#G[[1]])]&@Parameters]
 Print["Phonon length:",Sqrt[#\[Eta]ps[[1,1,1,1]]/(#Dups[[1,1]]*#A[[1]])]&@Parameters]
-
-
-(* ::Input::Initialization:: *)
-DimsToString[{length_,width_}]:="l"<>ToString[length]<>"_w"<>ToString[width]<>"_";
-DimsToString[{a_,b_,R_}]:="a"<>ToString[a]<>"_b"<>ToString[b]<>"_R"<>ToString[R]<>"_";
-GetPrefix[]:="ntype/"<>DimsToString[dims]<>"doping1e20_";
 
 
 (* ::Input::Initialization:: *)

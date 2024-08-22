@@ -15,6 +15,9 @@ GetVHESolve::usage = "Get the function that numerically solves the VHE.";
 BifluidSolve::usage = "";
 VHESolve::usage = "";
 ExportPlot::usage = "";
+ImportBallistic::usage = "";
+AddCorrection::usage = "";
+
 
 Begin["`Private`"];
 
@@ -70,41 +73,27 @@ ViscosityFromComponents[iijj_,ijij_,ijji_]:=
 
 
 (* ::Input:: *)
-(*BallisticTemplate=<|*)
-(*"\[Sigma]"->#<>"ElectricalConductivity",*)
-(*"\[Alpha]"->#<>"PeltierCoefficient","\[Sigma]S"->#<>"sigmaSeebeckCoefficient",*)
-(*"\[Kappa]e"->#<>"ElectronThermalConductivity","\[Kappa]p"->#<>"PhononThermalConductivity",*)
-(*"\[Eta]es"->#<>"ElectronViscosity","\[Eta]ps"->#<>"PhononViscosity",*)
-(*"Dues"->#<>"ElectronMomentumDissipationRate",*)
-(*"Dups"->#<>"PhononMomentumDissipationRate"*)
-(*|>&@"ballisticSpecific";*)
-(*ImportBallistic[file_]:=Map[ParseCSVEntry[file,#]&,BallisticTemplate];*)
-(*ClearAll[GetCorrection];*)
-(*GetCorrection[lbl_,assoc_,dims_]:=assoc[lbl]*dims[[1]];*)
-(*GetCorrection[lbl_?StringContainsQ["Du"],assoc_,dims_]:=assoc[lbl]/dims[[1]];*)
-(*GetCorrection["\[Kappa]",assoc_,dims_]:=GetCorrection["\[Kappa]e",assoc,dims]+GetCorrection["\[Kappa]p",assoc,dims];*)
-(*Matthiessen[a_,b_]:=Inverse[Inverse[a]+Inverse[b]];*)
-(*AddCorrection[par_,specBall_,dims_,lbl_]:=*)
-(*AssociateTo[par,lbl->Matthiessen[par[lbl],GetCorrection[lbl,specBall,dims]]];*)
-(*AddCorrection[par_,specBall_,dims_,lbl_?StringContainsQ["Du"]]:=*)
-(*AssociateTo[par,lbl->par[lbl]+GetCorrection[lbl,specBall,dims]];*)
-(*AddCorrection[par_,specBall_,dims_,lbl_?StringContainsQ["\[Eta]"]]:=*)
-(*AssociateTo[par,lbl->ViscosityFromComponents[1/*)
-(*(1/GetViscosityComponents[par[lbl]]+1/GetViscosityComponents[GetCorrection[lbl,specBall,dims]])]];*)
-(*SetAttributes[AddCorrection,HoldFirst];*)
-
-
-(* ::Input:: *)
-(*path = StringJoin[NotebookDirectory[], "../../graphite/CoupledTransportData/ntype/1e20/70K/el.279.ph.31/"]; *)
-(*Data = Import[StringJoin[path, "coupled_transport_isotropic.csv"], "Dataset", HeaderLines -> {0, 1}]; *)
-(*BallisticData = Import[StringJoin[path, "specific_ballistic_corrections.csv"], "Dataset", HeaderLines -> {0, 1}]; *)
-(*Par = ImportCSV[Data]; *)
-(*BallPar = ImportBallistic[BallisticData];*)
-
-
-Par=<|"\[Eta]"->ViscosityFromComponents[2,3,4]|>
-BallPar
-
+BallisticTemplate=<|
+"\[Sigma]"->#<>"ElectricalConductivity",
+"\[Alpha]"->#<>"PeltierCoefficient","\[Sigma]S"->#<>"SigmaSeebeckCoefficient",
+"\[Kappa]e"->#<>"ElectronThermalConductivity","\[Kappa]p"->#<>"PhononThermalConductivity",
+"\[Eta]es"->#<>"ElectronViscosity","\[Eta]ps"->#<>"PhononViscosity",
+"Dues"->#<>"ElectronMomentumDissipationRate",
+"Dups"->#<>"PhononMomentumDissipationRate"
+|>&@"ballisticSpecific";
+ImportBallistic[file_]:=Map[ParseCSVEntry[file,#]&,BallisticTemplate];
+ClearAll[GetCorrection];
+GetCorrection[lbl_,assoc_,dims_]:=assoc[lbl]*dims[[1]];
+GetCorrection[lbl_?StringContainsQ["Du"],assoc_,dims_]:=assoc[lbl]/dims[[1]];
+GetCorrection["\[Kappa]",assoc_,dims_]:=GetCorrection["\[Kappa]e",assoc,dims]+GetCorrection["\[Kappa]p",assoc,dims];
+Matthiessen[a_,b_]:=Inverse[Inverse[a]+Inverse[b]];
+AddCorrection[par_,specBall_,dims_,lbl_]:=
+AssociateTo[par,lbl->Matthiessen[par[lbl],GetCorrection[lbl,specBall,dims]]];
+AddCorrection[par_,specBall_,dims_,lbl_]:=
+AssociateTo[par,lbl->par[lbl]+GetCorrection[lbl,specBall,dims]] /; StringContainsQ[lbl, "Du"];
+AddCorrection[par_,specBall_,dims_,lbl_]:=
+AssociateTo[par,lbl->ViscosityFromComponents[1/(1/GetViscosityComponents[par[lbl]]+1/GetViscosityComponents[GetCorrection[lbl,specBall,dims]])]] /; StringContainsQ[lbl, "\[Eta]"];
+SetAttributes[AddCorrection,HoldFirst];
 
 (* ::Section::Initialization:: *)
 (*Defining and solving the VTE*)
@@ -163,6 +152,11 @@ Sum[#W0p[[j,i]]*Sqrt[#Ctot*#A[[i]]/#Teq]*Grad[T[x,y],{x,y}][[j]],{j,2}]
 +#Dupd[[i,j]]*Sqrt[#A[[i]]*#G[[j]]]*Ue[x,y][[i]],{j,2}],
 {i,2}]&;
 (*Coupled fluid VTE*)
+MomentumConservation[T_?VarQ,Veff_?VarQ,U_?VecVarQ]:=0;
+
+
+(* ::Section::Initialization:: *)
+(*Numerical Solver*)
 MomentumConservation[T_?VarQ,Veff_?VarQ,U_?VecVarQ]:=0;
 
 

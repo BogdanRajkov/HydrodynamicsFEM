@@ -12,8 +12,9 @@ PlotAlong::usage = "";
 PlotAcross::usage = "";
 SlipFactor::usage = "";
 SetSlipFactor::usage = "";
+totalBoundary::usage = "";
 
-Begin["`Private`"];
+Begin["Private`"];
 
 
 (* ::Section::Initialization:: *)
@@ -36,13 +37,13 @@ emesh[{a_,b_,R_,d_}]:=ToElementMesh[\[CapitalOmega][{a,b,R,d}],
 AccuracyGoal->6,MeshQualityGoal->1];
 
 ClearAll[slipFactor,totalBoundary,setSlipFactor];
-opening[a_,R_]:=(R^2-(diskCentre[a,R][[1]]-a)^2)^0.5;
+opening[a_,R_,d_]:=(R^2-(diskCentre[a,R,d][[1]]-a)^2)^0.5;
 totalBoundary[a_,b_,R_,d_,viscBound_]:=
-BooleanRegion[(#1||#2)&&!(#3||#4||#5)&,{
+BooleanRegion[((#1 || #2) && !#3 && !#4 && !#5)&,{
 Disk[diskCentre[a,R,d],R],
 Rectangle[{-a,-b},{a,b}],
 Disk[diskCentre[a,R,d],R-viscBound],Rectangle[{-a+viscBound,-b+viscBound},{a-viscBound,b-viscBound}],
-Rectangle[{a/2,-3opening[a,R]/4},{a+R/2,3opening[a,R]/4}]}];
+Rectangle[{a/2,-3opening[a,R,d]/4},{a+R/2,3opening[a,R,d]/4}]}];
 SetSlipFactor[{a_,b_,R_,d_},slipLength_,viscBound_]:=(
 (SlipFactor[x_,y_]:=
 If[RegionMember[#,{x,y}],slipLength,1];)&@totalBoundary[a,b,R,d,viscBound]);
