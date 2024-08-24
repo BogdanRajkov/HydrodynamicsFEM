@@ -4,38 +4,55 @@
 (* ::Title:: *)
 (*Steady-state solution of the viscous thermoelectric equations*)
 
+scaleFactor=1;
+dims={0.5, 1.25, 6, 0.01}*scaleFactor;
+viscBound=0.1*scaleFactor;
+{a,b,R,d}=dims;
+
+{\[Delta]T,\[Delta]V,suffix}={10,0,"-temperature"};
+
 dir = DirectoryName @ $InputFileName;
-DataDirectory = dir <> "/../../"
-Print["Directory: " <> dir]
+dataDirectory = dir <> "/../../";
+resultsDirectory = "/scratch/br414/HydrodynamicsFEM/pdcoo2/a-" <> ToString[
+    a] <> "-b-" <> ToString[b] <> "-R-" <> ToString[R] <> suffix <> "/";
+Print["Directory: " <> dir];
+Print["Results directory: " <> resultsDirectory];
 
 (* ::Input::Initialization:: *)
-Get[DataDirectory<>"geometry_tunnel.wl"];
-Get[DataDirectory<>"VTE_package.wl"];
+Get[dataDirectory<>"geometry_tunnel.wl"];
+Get[dataDirectory<>"VTE_package.wl"];
+
+
 
 (* ::Chapter:: *)
 (*Main*)
 
+
 (* ::Input::Initialization:: *)
-ClearAll[path,DataDirectory,Data,length,width];
+ClearAll[path,Data,length,width];
 ClearAll[T,V,Uex,Uey,Upx,Upy,T0,V0,Uex0,Uey0,Upx0,Upy0,Uel0,Uph0,T0Diff,V0Diff,TVHE,UphVHE,UpxVHE,UpyVHE];
 ClearAll[Qdelta,QEl,QPh,QTot,Jdelta,JD,JTot];
 
+
+
 (* ::Input::Initialization:: *)
-Data=Import[DataDirectory<>"/coupled_transport_isotropic.csv", "Dataset", HeaderLines->{0,1}];
+Data=Import[dataDirectory<>"/coupled_transport_isotropic.csv","Dataset",HeaderLines->{0,1}];
 Parameters=Composition[AddAlpha,ImportCSV][Data];
-BallisticData=Import[DataDirectory<>"/specific_ballistic_corrections.csv", "Dataset", HeaderLines->{0,1}];
+BallisticData=Import[dataDirectory<>"/specific_ballistic_corrections.csv","Dataset",HeaderLines->{0,1}];
 BallisticParameters=ImportBallistic[BallisticData];
 AssociateTo[Parameters,"NoMarkers"->Max[NDSolve`FEM`ElementMarkers[emesh[dims]["BoundaryElements"]]]];
 AddCorrection[Parameters,BallisticParameters,dims,#]& /@ {"\[Sigma]", "\[Kappa]", "\[Alpha]", "\[Eta]es", "\[Eta]ps", "Dues", "Dups"};
 Print["Import and ballistic corrections done."];
 
-(* ::Input::Initialization:: *)
+Export[resultsDirectory<>"boundary.png", ToElementMesh[totalBoundary[a, b, R, d, 0.1]]["Wireframe"]];
+Export[resultsDirectory<>"mesh.png", emesh[dims]["Wireframe"]];
+
 (*Checking DDN parameters*)
 ClearAll[MomMatrix];
 \[Gamma]=Map[#[[1,1]]&,{{#\[Sigma],#\[Sigma]*#Seebeck},{#\[Alpha],#\[Kappa]}}&@Parameters,{2}];
 ElMomMatrix=Map[#[[1,1]]&,{
-{-#We^2*#U,#We#W0e*Sqrt[#U#Ctot/#Teq]},
-{-#We#W0e*Sqrt[#U#Ctot#Teq],#W0e^2#Ctot}
+{-#We^2*#U,#We #W0e*Sqrt[#U #Ctot/#Teq]},
+{-#We#W0e*Sqrt[#U #Ctot #Teq],#W0e^2#Ctot}
 }&@Parameters,{2}];
 PhMomMatrix=Map[#[[1,1]]&,{
 {{{0}},{{0}}},
@@ -43,90 +60,59 @@ PhMomMatrix=Map[#[[1,1]]&,{
 }&@Parameters,{2}];
 Inverse[\[Gamma]]*ElMomMatrix/Parameters["Dues"][[1,1]]
 Inverse[\[Gamma]]*PhMomMatrix/Parameters["Dups"][[1,1]]
-Print["Electron length:",Sqrt[#\[Eta]es[[1,1,1,1]]/(#Dues[[1,1]]*#G[[1]])]&@Parameters]
-Print["Phonon length:",Sqrt[#\[Eta]ps[[1,1,1,1]]/(#Dups[[1,1]]*#A[[1]])]&@Parameters]
-
+Print["Electron length:",Sqrt[#\[Eta]es[[1,1,1,1]]/(#Dues[[1,1]]*#G[[1]])]&@Parameters];
+Print["Phonon length:",Sqrt[#\[Eta]ps[[1,1,1,1]]/(#Dups[[1,1]]*#A[[1]])]&@Parameters];
 
 (* ::Input::Initialization:: *)
 SetOptions[DensityPlot,defaults[dims]];
 SetOptions[StreamDensityPlot,defaults[dims]];
-SetSlipFactor[dims,0.001,0.1];
-(*SetPlotFunctions[length,width];*)
+SetSlipFactor[dims,0.001,viscBound];
 GetBifluidSolve[Parameters,emesh[dims],DirichletBCs,SlipFactor];
 GetVHESolve[Parameters,emesh[dims],DirichletBCs,SlipFactor];
 
 
-(* ::Input::Initialization:: *)
-bcString="\[Delta]T: "<>ToString[\[Delta]T]<>", \[Delta]V: "<>ToString[ScientificForm[\[Delta]V,NumberFormat->((#1<>"E"<>#3)&)]];
 
-(*Print[BifluidVTE`Private`EnergyConservation[T,V,U[ex,ey],U[px,py]][Parameters]]
-Print[BifluidVTE`Private`ChargeConservation[T,V,U[ex,ey],U[px,py]][Parameters]]
-Print[BifluidVTE`Private`ElectronMomentumConservation[T,V,U[ex,ey],U[px,py],SlipFactor][Parameters]]
-Print[BifluidVTE`Private`PhononMomentumConservation[T,V,U[ex,ey],U[px,py],SlipFactor][Parameters]]*)
-
-Print["Solving VTE."]
 (* ::Input::Initialization:: *)
+Print["Solving VTE."];
 solutionVTE=BifluidSolve[{T,V,U[Uex,Uey],U[Upx,Upy]}, \[Delta]T,\[Delta]V];
 solutionDiffusive=BifluidSolve[{T,V},\[Delta]T,\[Delta]V];
+
 
 
 (* ::Input::Initialization:: *)
 Compact[T_, V_, Uex_, Uey_, Upx_, Upy_]:= {T,V,U[Uex,Uey],U[Upx,Upy]};
 {T0,V0,Uel0,Uph0}=Compact@@solutionVTE;
 {T0Diff, V0Diff}=solutionDiffusive;
-Print["VTE solved."]
+Print["VTE solved."];
+
+
 
 (* ::Input::Initialization:: *)
- Qdelta[x_,y_]=(-#\[Kappa] . Grad[T0[x,y],{x,y}]-#\[Alpha] . Grad[V0[x,y],{x,y}])*10^-6&@Parameters; (*W/(\[Mu]m)^2*)
+QT[x_,y_]=(-#\[Kappa] . Grad[T0[x,y],{x,y}])*10^-6&@Parameters; (*W/(\[Mu]m)^2*)
+QV[x_,y_]=(-#\[Alpha] . Grad[V0[x,y],{x,y}])*10^-6&@Parameters; (*W/(\[Mu]m)^2*)
 QEl[x_,y_]=(#W0e . Sqrt[#Ctot*#Teq*#G]*Uel0[x,y])*10^-6&@Parameters;
 QPh[x_,y_]=(#W0p . Sqrt[#Ctot*#Teq*#A]*Uph0[x,y])*10^-6&@Parameters; (*W/(\[Mu]m)^2*)
-QTot[x_,y_]=(Qdelta[x,y]+QEl[x,y]+QPh[x,y]);
-QDiff[x_,y_]=(-#\[Kappa] . Grad[T0Diff[x,y],{x,y}]-#\[Alpha] . Grad[V0Diff[x,y],{x,y}])*10^-6&@Parameters; 
-Jdelta[x_,y_]=-(#\[Sigma] . Grad[V0[x,y],{x,y}] +
-(#\[Sigma].#Seebeck) . Grad[T0[x,y],{x,y}])*10^-6&@Parameters;(*A/(\[Mu]m)^2*) 
-JD[x_,y_]=-#We . Sqrt[#U*#G]*Uel0[x,y]*10^-6&@Parameters;(*A/(\[Mu]m)^2*)
-JTot[x_,y_]=Jdelta[x,y]+JD[x,y];
-JDiff[x_,y_]=-(#\[Sigma] . Grad[V0Diff[x,y],{x,y}] +
-(#\[Sigma].#Seebeck) . Grad[T0Diff[x,y],{x,y}])*10^-6&@Parameters;(*A/(\[Mu]m)^2*) 
-QT[x_,y_]=-#\[Kappa] . Grad[T0[x,y],{x,y}]*10^-6&@Parameters;
+QTot[x_,y_]=QT[x,y] + QV[x,y] + QEl[x,y] + QPh[x,y];
 
-(*temperature=Plot[{T0Diff[x,width/2],T0[x,width/2]},{x,0,length},
-"PlotLabel"->"Temperature\n"<>bcString,
-PlotStyle->{Red,Green},
-PlotLegends->{"Diffusive","VTE"}];
-effPotential=Plot[{V0Diff[x,width/2],V0[x,width/2]},{x,0,length},
-"PlotLabel"->"Effective Potential\n"<>bcString,
-PlotStyle->{Red,Green},
-PlotLegends->{"Diffusive","VTE"}];
-elVel=PlotAlong[{Uel0[#1,#2][[1]]}&,"PlotLabel"->"Electron Velocity \n"<>bcString];
-phVel=PlotAlong[{Uph0[#1,#2][[1]]}&,"PlotLabel"->"Phonon Velocity \n"<>bcString];
-Grid[{{temperature,effPotential},{elVel,phVel}}]*)
+QTDiff[x_,y_]=(-#\[Kappa] . Grad[T0Diff[x,y],{x,y}])*10^-6&@Parameters; 
+QVDiff[x_,y_]=(-#\[Alpha] . Grad[V0Diff[x,y],{x,y}])*10^-6&@Parameters; 
+QDiff[x_,y_]=QTDiff[x,y] + QVDiff[x,y];
 
-(*Print["Calculating stats."];
-MaxAlong[f_]:=Max[Table[f[x,width/2],{x,0,length,length/500}]];
-MaxDeviation[f_,g_] := Max[Table[Abs[f[x,width/2]-g[x,width/2]],{x,0,length,length/500}]];
-Print[MaxAlong[Uel0[#1,#2][[1]]&]];
-Print[MaxAlong[Uph0[#1,#2][[1]]&]];
-Print["Exporting."];
-Export[dir<>"results.csv",{
-{"maxTemperatureDeviation", MaxDeviation[T0,T0Diff]},
-{"maxPotentialDeviation", MaxDeviation[V0,V0Diff]},
-{"maxElectronVelocity",MaxAlong[Uel0[#1,#2][[1]]&]},
-{"maxPhononVelocity",MaxAlong[Uph0[#1,#2][[1]]&]}
-}];
-Print["Done."];*)
+JT[x_,y_]=-(#\[Sigma] . Grad[V0[x,y],{x,y}])*10^-6&@Parameters;(*A/(\[Mu]m)^2*) 
+JV[x_,y_]=-((#\[Sigma] . #Seebeck) . Grad[T0[x,y],{x,y}])*10^-6&@Parameters;(*A/(\[Mu]m)^2*) 
+JEl[x_,y_]=-#We . Sqrt[#U*#G]*Uel0[x,y]*10^-6&@Parameters;(*A/(\[Mu]m)^2*)
+JTot[x_,y_]=JT[x,y] + JV[x,y] + JEl[x,y];
 
-
-(* ::Section:: *)
-(*Export images*)
-
-(*ExportPlot["2D_charge_plot.svg",totChargePlot];
-ExportPlot["2D_heat_plot.svg",totHeatPlot];
-ExportPlot["charge_profile.svg",chargeProfileSimplified];
-ExportPlot["plots/heat_profile.svg",heatProfile];*)
+JTDiff[x_,y_]=-(#\[Sigma] . Grad[V0Diff[x,y],{x,y}])*10^-6&@Parameters;(*A/(\[Mu]m)^2*) 
+JVDiff[x_,y_]=-((#\[Sigma] . #Seebeck) . Grad[T0Diff[x,y],{x,y}])*10^-6&@Parameters;(*A/(\[Mu]m)^2*) 
+JDiff[x_,y_]=JTDiff[x,y] + JVDiff[x,y];
 
 Print["Exporting solutions..."];
 points = T0["Coordinates"][[1]]["Coordinates"];
 exportData = {#[[1]], #[[2]], T0@@#, V0@@#, (Uel0@@#)[[1]], (Uel0@@#)[[2]], (Uph0@@#)[[1]], (Uph0@@#)[[2]]}& /@ points;
-Export[dir<>"solutions.csv",exportData,"TableHeadings"->{"x", "y", "T", "Veff", "u_ex", "u_ey", "u_px", "u_py"}];
+QData = Flatten /@ ({#, QT@@#, QV@@#, QEl@@#, QPh@@#, QTot@@#, QTDiff@@#, QVDiff@@#, QDiff@@#}& /@ points);
+JData = Flatten /@ ({#, JT@@#, JV@@#, JEl@@#, JTot@@#, JTDiff@@#, JVDiff@@#, JDiff@@#}& /@ points);
+Export[resultsDirectory<>"solutions.csv",exportData,"TableHeadings"->{"x", "y", "T", "Veff", "u_ex", "u_ey", "u_px", "u_py"}];
+Export[resultsDirectory<>"Q.csv",QData,"TableHeadings"->{"x", "y", "QT", "QV", "QEl", "QPh", "QTot", "QTDiff", "QVDiff", "QDiff"}];
+Export[resultsDirectory<>"J.csv",JData,"TableHeadings"->{"x", "y", "JT", "JV", "JEl", "JTot", "JTDiff", "JVDiff", "JDiff"}];
 Print["Done."];
