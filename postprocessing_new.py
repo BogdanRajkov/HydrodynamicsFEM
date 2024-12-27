@@ -8,7 +8,7 @@ def csv_to_npy():
 
     with open("solutions.csv", newline="") as file:
         reader = csv.reader(file, delimiter=",", quotechar='"')
-        headers = reader.__next__()
+        _ = reader.__next__()  # skip header line
         for row in reader:
             raw_data += [[float(entry) for entry in row]]
 
@@ -25,6 +25,7 @@ def get_triangulation(a, b, R, data):
     rect_tri = tri.Triangulation(x, y, triangulation.triangles, np.logical_not(rect_mask | circle_mask))
     plt.tricontourf(rect_tri, T)
     plt.colorbar()
+    plt.gca().set_aspect('equal')
     plt.show()
 
 get_triangulation(1, 1, 1, np.load("solutions.npy"))
