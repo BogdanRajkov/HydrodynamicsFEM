@@ -1,5 +1,6 @@
 #!/bin/bash
 
+export MATHEMATICA_USERBASE="./scratch"
 dT=0
 dV=0.005
 
@@ -24,7 +25,7 @@ sed -i "/!dV/s/!dV/$dV/" template.wls
 sed -i "/!suffix/s/!suffix/\"-voltage\"/" template.wls
 
 echo running f $f R $R
-nice -19 math -script template.wls >& out.log
+nice -14 math -script template.wls >& out.log
 
 cd ..
 done

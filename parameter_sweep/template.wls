@@ -20,7 +20,7 @@ Print["Directory: " <> dir];
 (* ::Input::Initialization:: *)
 Get[dataDirectory<>"geometry_tunnel.wl"];
 Get[dataDirectory<>"VTE_package.wl"];
-
+Needs["NDSolve`FEM`"];
 
 
 (* ::Chapter:: *)

@@ -64,7 +64,7 @@ SetAttributes[RemoveParameter,HoldFirst];
 RemoveParameters[assoc_,names_]:=Map[RemoveParameter[assoc,#]&,names];
 SetAttributes[RemoveParameters,HoldFirst];
 GetViscosityComponents[\[Eta]_]:={\[Eta][[1,1,2,2]],\[Eta][[1,2,1,2]],\[Eta][[1,2,2,1]]};
-ViscosityFromComponents[iijj_,ijij_,ijji_]:=
+ViscosityFromComponents[{iijj_,ijij_,ijji_}]:=
 {{{{#1+#2+#3,0},{0,#1}},{{0,#2},{#3,0}}},{{{0,#3},{#2,0}},{{#1,0},{0,#1+#2+#3}}}}&@@{iijj,ijij,ijji};
 
 
