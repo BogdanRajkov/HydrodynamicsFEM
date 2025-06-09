@@ -1,482 +1,347 @@
-import numpy as np
-import matplotlib
-import matplotlib.pyplot as pl
-import matplotlib.gridspec as gridspec
 import csv
-import matplotlib.colors as colors
-matplotlib.rcParams.update({'font.size': 12})
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib import tri, axes, cm, colors, ticker, figure
+from matplotlib import colormaps as cmaps # type: ignore
+from matplotlib import font_manager
 
-#rc('text', usetex=True)
-#matplotlib.rcParams['text.latex.preamble'] = [
-#       r'\usepackage{siunitx}',   # i need upright \micro symbols, but you need...
-#       r'\sisetup{detect-all}',   # ...this to force siunitx to actually use your fonts
-#       r'\usepackage{helvet}',    # set the normal font here
-#       r'\usepackage{sansmath}',  # load up the sansmath so that math -> helvet
-#       r'\sansmath'               # <- tricky! -- gotta actually tell tex to use!
-#] 
+from scipy.interpolate import NearestNDInterpolator
 
-def streamQuiver(ax,sp,*args,spacing=None,n=5,**kwargs):
-    """ Plot arrows from streamplot data  
-    The number of arrows per streamline is controlled either by `spacing` or by `n`.
-    See `lines_to_arrows`.
-    """
-    def curve_coord(line=None):
-        """ return curvilinear coordinate """
-        x=line[:,0]
-        y=line[:,1]
-        s     = np.zeros(x.shape)
-        s[1:] = np.sqrt((x[1:]-x[0:-1])**2+ (y[1:]-y[0:-1])**2)
-        s     = np.cumsum(s)                                  
-        return s
+import streamlines
 
-    def curve_extract(line,spacing,offset=None):
-        """ Extract points at equidistant space along a curve"""
-        x=line[:,0]
-        y=line[:,1]
-        if offset is None:
-            offset=spacing/2
-        # Computing curvilinear length
-        s = curve_coord(line)
-        offset=np.mod(offset,s[-1]) # making sure we always get one point
-        # New (equidistant) curvilinear coordinate
-        sExtract=np.arange(offset,s[-1],spacing)
-        # Interpolating based on new curvilinear coordinate
-        xx=np.interp(sExtract,s,x)
-        yy=np.interp(sExtract,s,y)
-        return np.array([xx,yy]).T
-
-    def seg_to_lines(seg):
-        """ Convert a list of segments to a list of lines """ 
-        def extract_continuous(i):
-            x=[]
-            y=[]
-            # Special case, we have only 1 segment remaining:
-            if i==len(seg)-1:
-                x.append(seg[i][0,0])
-                y.append(seg[i][0,1])
-                x.append(seg[i][1,0])
-                y.append(seg[i][1,1])
-                return i,x,y
-            # Looping on continuous segment
-            while i<len(seg)-1:
-                # Adding our start point
-                x.append(seg[i][0,0])
-                y.append(seg[i][0,1])
-                # Checking whether next segment continues our line
-                Continuous= all(seg[i][1,:]==seg[i+1][0,:])
-                if not Continuous:
-                    # We add our end point then
-                    x.append(seg[i][1,0])
-                    y.append(seg[i][1,1])
-                    break
-                elif i==len(seg)-2:
-                    # we add the last segment
-                    x.append(seg[i+1][0,0])
-                    y.append(seg[i+1][0,1])
-                    x.append(seg[i+1][1,0])
-                    y.append(seg[i+1][1,1])
-                i=i+1
-            return i,x,y
-        lines=[]
-        i=0
-        while i<len(seg):
-            iEnd,x,y=extract_continuous(i)
-            lines.append(np.array( [x,y] ).T)
-            i=iEnd+1
-        return lines
-
-    def lines_to_arrows(lines,n=5,spacing=None,normalize=True):
-        """ Extract "streamlines" arrows from a set of lines 
-        Either: `n` arrows per line
-            or an arrow every `spacing` distance
-        If `normalize` is true, the arrows have a unit length
-        """
-        if spacing is None:
-            # if n is provided we estimate the spacing based on each curve lenght)
-            spacing = [ curve_coord(line)[-1]/n for line in lines]
-        try:
-            len(spacing)
-        except:
-            spacing=[spacing]*len(lines)
-
-        lines_s=[curve_extract(line,spacing=sp,offset=sp/2)         for line,sp in zip(lines,spacing)]
-        lines_e=[curve_extract(line,spacing=sp,offset=sp/2+0.01*sp) for line,sp in zip(lines,spacing)]
-        arrow_x  = [line[i,0] for line in lines_s for i in range(len(line))]
-        arrow_y  = [line[i,1] for line in lines_s for i in range(len(line))]
-        arrow_dx = [le[i,0]-ls[i,0] for ls,le in zip(lines_s,lines_e) for i in range(len(ls))]
-        arrow_dy = [le[i,1]-ls[i,1] for ls,le in zip(lines_s,lines_e) for i in range(len(ls))]
-
-        if normalize:
-            dn = [ np.sqrt(ddx**2 + ddy**2) for ddx,ddy in zip(arrow_dx,arrow_dy)]
-            arrow_dx = [ddx/ddn for ddx,ddn in zip(arrow_dx,dn)] 
-            arrow_dy = [ddy/ddn for ddy,ddn in zip(arrow_dy,dn)] 
-        return  arrow_x,arrow_y,arrow_dx,arrow_dy 
-
-    # --- Main body of streamQuiver
-    # Extracting lines
-    seg   = sp.lines.get_segments() # list of (2, 2) numpy arrays
-    lines = seg_to_lines(seg)       # list of (N,2) numpy arrays
-    # Convert lines to arrows
-    ar_x, ar_y, ar_dx, ar_dy = lines_to_arrows(lines,spacing=spacing,n=n,normalize=True)
-    # Plot arrows
-    qv=ax.quiver(ar_x, ar_y, ar_dx, ar_dy, *args, angles='xy', **kwargs)
-    return qv
+def in_rect(xs, ys, p1, p2):
+    eps = 8e-2
+    return (p1[0]-eps <= xs) & (xs <= p2[0]+eps) & (p1[1]-eps <= ys) & (ys <= p2[1]+eps)
 
 
-def shiftedColorMap(cmap, start=0, midpoint=0.5, stop=1.0, name='shiftedcmap'):
-    '''
-    Function to offset the "center" of a colormap. Useful for
-    data with a negative min and positive max and you want the
-    middle of the colormap's dynamic range to be at zero.
+def in_circle(xs, ys, origin, R):
+    x0, y0 = origin
+    eps = 8e-2
+    return (xs-x0)**2 + (ys-y0)**2 <= (R+eps)**2
 
-    Input
-    -----
-      cmap : The matplotlib colormap to be altered
-      start : Offset from lowest point in the colormap's range.
-          Defaults to 0.0 (no lower offset). Should be between
-          0.0 and `midpoint`.
-      midpoint : The new center of the colormap. Defaults to 
-          0.5 (no shift). Should be between 0.0 and 1.0. In
-          general, this should be  1 - vmax / (vmax + abs(vmin))
-          For example if your data range from -15.0 to +5.0 and
-          you want the center of the colormap at 0.0, `midpoint`
-          should be set to  1 - 5/(5 + 15)) or 0.75
-      stop : Offset from highest point in the colormap's range.
-          Defaults to 1.0 (no upper offset). Should be between
-          `midpoint` and 1.0.
-    '''
-    cdict = {
-        'red': [],
-        'green': [],
-        'blue': [],
-        'alpha': []
-    }
 
-    # regular index to compute the colors
-    reg_index = np.linspace(start, stop, 257)
+def get_mask(tri, dims, xs, ys):
+    a, b, R, d = dims
 
-    # shifted index to match the data
-    shift_index = np.hstack([
-        np.linspace(0.0, midpoint, 128, endpoint=False), 
-        np.linspace(midpoint, 1.0, 129, endpoint=True)
-    ])
-
-    for ri, si in zip(reg_index, shift_index):
-        r, g, b, a = cmap(ri)
-
-        cdict['red'].append((si, r, r))
-        cdict['green'].append((si, g, g))
-        cdict['blue'].append((si, b, b))
-        cdict['alpha'].append((si, a, a))
-
-    newcmap = matplotlib.colors.LinearSegmentedColormap(name, cdict)
-    pl.register_cmap(cmap=newcmap)
-
-    return newcmap
+    tunnel = in_rect(xs, ys, (-a, -b), (a, b))
+    tunnel_mask = np.all(tunnel[tri.triangles], axis=-1)
     
+    chamber = in_circle(xs, ys, (a+R-d, 0), R)
+    chamber_mask = np.all(chamber[tri.triangles], axis=-1)
+
+    # return main_channel | upper_channel | bottom_channel
+    return np.logical_not(tunnel_mask | chamber_mask)
+
+
+def get_dims(path=""):
+    with open(path + "dims.csv", newline="") as file:
+        reader = csv.reader(file, delimiter=",", quotechar='"')
+
+        header = reader.__next__()  # read header line
+        dims = []
+        for row in reader:
+            dims += [float(row[0])]
     
-    
-c_yellow=np.array([255/255., 213/255., 79/255.,1.])
-c_red=np.array([244./255., 81./255., 30./255.,1.0])
-c_blue=np.array([51./255., 0./255., 153./255.,1.0])
-c_azur=np.array([2./255., 136./255., 209./255.,1.0])
-
-c_black=np.array([0./255., 0./255., 0./255.,1.0])
-c_green=np.array([96./255., 172./255., 63./255.,1.0])
-c_blue=np.array([26./255., 97./255., 191./255.,1.0])
-c_red=np.array([206./255., 30./255., 65./255.,1.0])
-c_cyan=np.array([30./255., 165./255., 180./255.,1.0])
+    a, b, R, d, viscBound, scaleFactor = dims
+    return a, b, R, d
 
 
+def norm(min, max):
+    def _forward(x):
+        return np.arctan(x)+np.pi/2
 
-# Create 2 subplots, one above the other
-gs = gridspec.GridSpec(2, 1)
-# Plot the streamlines with an appropriate colormap and arrow style
+    def _inverse(x):
+        return np.tan(x-np.pi/2)
 
-x=[]
-y=[]
-T_viscous=[]
-Q_Drift_x=[]
-Q_Drift_y=[]
-Q_delta_x=[]
-Q_delta_y=[]
-T_Fourier=[]
-Q_Fourier_x=[]
-Q_Fourier_y=[]
-with open('stream.csv', 'r') as csvfile:
-    reader = csv.reader(csvfile, delimiter=',')
-    for row in reader:
-        if 'Indeterminate' not in row:
-            x+=[float(row[0])]
-            y+=[float(row[1])]
-            T_viscous+=[float(row[2])]
-            Q_Drift_x+=[float(row[3])]
-            Q_Drift_y+=[float(row[4])]
-            Q_delta_x+=[float(row[5])]
-            Q_delta_y+=[float(row[6])]
-            T_Fourier+=[float(row[7])]
-            Q_Fourier_x+=[float(row[8])]
-            Q_Fourier_y+=[float(row[9])]
-        else:
-            x+=[float(row[0])]
-            y+=[float(row[1])]
-            T_viscous+=[float('nan')]
-            Q_Drift_x+=[float('nan')]
-            Q_Drift_y+=[float('nan')]
-            Q_delta_x+=[float('nan')]
-            Q_delta_y+=[float('nan')]
-            T_Fourier+=[float('nan')]
-            Q_Fourier_x+=[float('nan')]
-            Q_Fourier_y+=[float('nan')]
-            
-
-min_x=np.amin(x)
-max_x=np.amax(x)
-
-min_y=np.amin(y)
-max_y=np.amax(y)
-
-print(min_x, max_x, min_y, max_y)
-
-delta_x=0.05
-delta_y=delta_x
-array_x=np.arange(min_x,max_x+delta_x,delta_x)
-array_y=np.arange(min_y,max_y+delta_y,delta_y)
-
-Xgrid, Ygrid = np.meshgrid(array_x, array_y, sparse=False, indexing='xy')
-Q_Drift_x_arr=np.zeros_like(Xgrid)
-Q_Drift_y_arr=np.zeros_like(Xgrid)
-Q_delta_x_arr=np.zeros_like(Xgrid)
-Q_delta_y_arr=np.zeros_like(Xgrid)
-Q_Fourier_x_arr=np.zeros_like(Xgrid)
-Q_Fourier_y_arr=np.zeros_like(Xgrid)
-T_viscous_arr=np.zeros_like(Xgrid)
-T_Fourier_arr=np.zeros_like(Xgrid)
-
-Q_arr_chamber=np.zeros_like(Xgrid)
-Q_Fourier_arr_chamber=np.zeros_like(Xgrid)
-Q_arr_tunnel=np.zeros_like(Xgrid)
-Q_Fourier_arr_tunnel=np.zeros_like(Xgrid)
-
-R = 6
-a = .5
-b = 2.5
-shift = a + R - .01
-Tavvisc=0.
-TFav=0.
-prefact=4
-
-TmaxFour=0.
-TminFour=1000.
-
-TmaxVisc=0.
-TminVisc=1000.
-n_av=0.
-idx=0
-for j in range(0,int(Xgrid.shape[1])):
-    for i in range(0,int(Xgrid.shape[0])):
-        if (Xgrid[i,j]>=-a and Xgrid[i,j]<=a and Ygrid[i,j]>=-b and Ygrid[i,j]<=b) or (((Xgrid[i,j] - shift)**2 + Ygrid[i,j]**2)**0.5<=R):
-            Q_Drift_x_arr[i,j]=Q_Drift_x[idx]
-            Q_Drift_y_arr[i,j]=Q_Drift_y[idx]
-            Q_delta_x_arr[i,j]=Q_delta_x[idx]
-            Q_delta_y_arr[i,j]=Q_delta_y[idx]
-            Q_Fourier_x_arr[i,j]=Q_Fourier_x[idx]
-            Q_Fourier_y_arr[i,j]=Q_Fourier_y[idx]
-            T_viscous_arr[i,j]=T_viscous[idx]
-            T_Fourier_arr[i,j]=T_Fourier[idx]
-            if Xgrid[i,j]>=2.1:
-                Tavvisc+=T_viscous[idx]
-                TFav+=T_Fourier[idx]
-                n_av+=1
-                if T_viscous[idx]> TmaxVisc:
-                    TmaxVisc=T_viscous[idx]
-                if T_viscous[idx]< TminVisc:
-                    TminVisc=T_viscous[idx]
-                if T_Fourier[idx]> TmaxVisc:
-                    TmaxFour=T_Fourier[idx]
-                if T_Fourier[idx]< TminVisc:
-                    TminFour=T_Fourier[idx]
-        else:
-            Q_Drift_x_arr[i,j]=float('nan')
-            Q_Drift_y_arr[i,j]=float('nan')
-            Q_delta_x_arr[i,j]=float('nan')
-            Q_delta_y_arr[i,j]=float('nan')
-            Q_Fourier_x_arr[i,j]=float('nan')
-            Q_Fourier_y_arr[i,j]=float('nan')
-            T_viscous_arr[i,j]=float('nan')
-            T_Fourier_arr[i,j]=float('nan')
-        idx+=1
-Tavvisc=Tavvisc/n_av
-TFav=TFav/n_av
-print(Tavvisc, TmaxVisc-Tavvisc,Tavvisc-TminVisc)
-print(TFav,TmaxFour-TFav,TFav-TminFour )
-
-for j in range(0,int(Xgrid.shape[1])):
-    for i in range(0,int(Xgrid.shape[0])):
-        if (Xgrid[i,j]>=-a and Xgrid[i,j]<=a and Ygrid[i,j]>=-b and Ygrid[i,j]<=b):
-            Q_arr_chamber[i,j]=float('nan')
-            Q_Fourier_arr_chamber[i,j]=float('nan')
-            Q_arr_tunnel[i,j]=np.sqrt((Q_Drift_x_arr[i,j]+Q_delta_x_arr[i,j])**2+(Q_Drift_y_arr[i,j]+Q_delta_y_arr[i,j])**2)
-            Q_Fourier_arr_tunnel[i,j]=np.sqrt((Q_Fourier_x_arr[i,j])**2+(Q_Fourier_y_arr[i,j])**2)
-        elif (((Xgrid[i,j] - shift)**2 + Ygrid[i,j]**2)**0.5<=R) and Xgrid[i,j]>=a+1:
-            Q_arr_chamber[i,j]=np.sqrt((Q_Drift_x_arr[i,j]+Q_delta_x_arr[i,j])**2+(Q_Drift_y_arr[i,j]+Q_delta_y_arr[i,j])**2)
-            Q_Fourier_arr_chamber[i,j]=np.sqrt((Q_Fourier_x_arr[i,j])**2+(Q_Fourier_y_arr[i,j])**2)
-            Q_arr_tunnel[i,j]=float('nan')
-            Q_Fourier_arr_tunnel[i,j]=float('nan')
-        else:
-            Q_arr_chamber[i,j]=float('nan')
-            Q_Fourier_arr_chamber[i,j]=float('nan')
-            Q_arr_tunnel[i,j]=float('nan')
-            Q_Fourier_arr_tunnel[i,j]=float('nan')
-
-
-
-def _forward_q(x):
-    return 100*np.sqrt(x)
-
-
-def _inverse_q(x):
-    return x*x/10000
+    return colors.FuncNorm((_forward, _inverse), vmin=min,vmax=max) # type: ignore
     
 
-cvals_q = [0,0.00005,0.00012,0.0002,0.0003,0.0004,0.00045,0.0005,0.0006,0.0115,0.0224,0.034]
-color_list_q = ["black","indigo","blue","cyan","green","lime","yellow","orange","red","firebrick","maroon","saddlebrown"]
-norm_q = colors.FuncNorm((_forward_q, _inverse_q), vmin=0,vmax=0.034)
-tuples_q = list(zip(map(norm_q,cvals_q), color_list_q))
-my_colmap_q = matplotlib.colors.LinearSegmentedColormap.from_list("my_q",tuples_q,N=1000000)
-my_colmap_q.set_bad(color='white')
+def print_statistics(var_name: str, delta: float, dims, data) -> dict[str, float]:
+    out: dict[str, float] = {}
+
+    x, y, z = data
+    a = dims[0]
+
+    if delta >= 0:
+        print(f'Average {var_name} in the chamber:', np.average(z[x > a]))
+
+        print(f'Maximum {var_name} above:', np.max(z[(x > a) & (y > 0)]))
+        print(f'Minimum {var_name} below:', np.min(z[(x > a) & (y < 0)]))
+        print(f'Reminder: if min {var_name} below < max {var_name} above, we have inversion!')
+    else:
+        print(f'Average {var_name} in the chamber:', np.average(z[x > a]))
+
+        print(f'Maximum {var_name} below:', np.max(z[(x > a) & (y < 0)]))
+        print(f'Minimum {var_name} above:', np.min(z[(x > a) & (y > 0)]))
+        print(f'Reminder: if min {var_name} above < max {var_name} below, we have inversion!')
+
+    out["average_chamber"] = np.average(z[x > a])
+    out["average_up"] = np.average(z[(x > a) & (y > 0)])
+    out["average_down"] = np.average(z[(x > a) & (y < 0)])
+    out["std_up"] = np.std(z[(x > a) & (y > 0)], ddof=1) # type: ignore
+    out["std_down"] = np.std(z[(x > a) & (y < 0)], ddof=1) # type: ignore
+
+    # find points at which z has extrema
+    # the distance between these points is the "order parameter" for inversion
+    # z_up = z[(x > a) & (y > 0)]
+    # z_down = z[(x > a) & (y < 0)]
+    # xmin, ymin = x[z == np.min(z_down)], y[z == np.min(z_down)]
+    # xmax, ymax = x[z == np.max(z_up)], y[z == np.max(z_up)]
+
+    return out
 
 
-################################################################
-#					START PLOTTING
-################################################################
-fig, axs = pl.subplots(2,1)
+def stream_density_plot(dims, data, ax: axes.Axes, cmap, norm):
+    x, y, u, v = data.T
+    z = np.sqrt(u**2 + v**2)
+    triangulation = tri.Triangulation(x,y)
+    mask = get_mask(triangulation, dims, x, y)
+    triangulation.set_mask(mask)
+
+    ln, wd, (l1, w1, alpha), (l2, w2, beta) = dims
+    xs = np.linspace(-l1 * np.cos(alpha), ln, 100)
+    ys = np.linspace((w2-wd/2) - l2*np.sin(beta) - w2*np.cos(beta), (wd/2-w1) + l1*np.sin(alpha) + w1*np.cos(alpha), 100)
+    xx, yy = np.meshgrid(xs, ys)
+    points = np.stack((x, y), axis=1)
+    u_int = NearestNDInterpolator(points, u)(xx, yy)
+    v_int = NearestNDInterpolator(points, v)(xx, yy)
+    no_streamlines = 10
+    start_points = np.stack((np.ones(no_streamlines), np.linspace(-wd/2, +wd/2, no_streamlines)), axis=-1)[1:-1]
+    sp = ax.streamplot(xs, ys, u_int, v_int, 
+        density=10, color="white", linewidth=0.7, arrowsize=0, start_points=start_points, broken_streamlines=False)
+    streamlines.streamQuiver(ax, sp, n=3, zorder=3, color="white", scale=40)
+
+    ax.tricontourf(triangulation, z, levels=100, cmap=cmap, norm=norm)
+    ax.set_aspect('equal')
+    ax.set_ylim(-3, 3)
+    ax.set_xlim(-6, 4)
 
 
-def _forward(x):
-    return np.arctan(x)+np.pi/2
+def density_plot(plot_ax, dims, data, cmap, norm, cbar_ax=None):
+    for ax in (plot_ax, ):
+        for axis in ax.xaxis, ax.yaxis:
+            axis.set_minor_locator(ticker.AutoMinorLocator(2))
+
+    x, y, z = data
+    triangulation = tri.Triangulation(x + dims[0],y)
+    mask = get_mask(triangulation, dims, x, y)
+    triangulation.set_mask(mask)
+
+    plot_ax.tricontourf(triangulation, z, levels=999, cmap=cmap, norm=norm)
+    plot_ax.set_aspect('equal')
+
+    if cbar_ax is not None:
+        plt.colorbar(cm.ScalarMappable(cmap=cmap, norm=norm), cax=cbar_ax)
 
 
-def _inverse(x):
-    return np.tan(x-np.pi/2)
+def name(dT, dV):
+    return f"dT-{dT}K-dV-{dV}mV"
 
-avT=Tavvisc
-print(avT)
-delta=0.02 #185572175415345
-delta_T_all=12.5
-ideal_avT=60.0
-ax = axs[0] # row 0, col 0
-cvals  = [ideal_avT-delta_T_all,avT-(delta_T_all/12.5)*5.,avT-prefact*delta,avT-delta,avT+delta,avT+prefact*delta,avT+(delta_T_all/12.5)*5.,ideal_avT+delta_T_all]
 
-c_cyan_1='#006bcf' #'#006bb3'
-c_orange_1='#e65727'
-color_list = ["midnightblue",c_blue,c_cyan_1,c_cyan,"orange",c_orange_1,c_red,"maroon"]
+def plot_temp(ax, dims, bcs, data, cbar_ax=None):
+    a = dims[0]
+    Teq, dT, _ = bcs
+    x, _, T = data
 
-norm=colors.FuncNorm((_forward, _inverse), vmin=ideal_avT-delta_T_all,vmax=ideal_avT+delta_T_all)
-tuples = list(zip(map(norm,cvals), color_list))
-cmap = matplotlib.colors.LinearSegmentedColormap.from_list("my",tuples,N=1000000)
+    # temp_norm = colors.Normalize(vmin=Teq-dT, vmax=Teq+dT, clip=False)
+    # temp_cmap = cmaps['magma']
 
-plc = ax.contourf(Xgrid, Ygrid, T_viscous_arr, 10000,cmap=cmap,norm=norm)
-for c in plc.collections:
-    c.set_edgecolor("face")
+    delta=5e-4
+    prefact=10
+
+    if dT == 0:
+        dT, delta = 0.025, 5e-4  # magic numbers, should make proportional to bcs
+
+    avT = np.average(T[x > a])
+    cvals  = [Teq-dT,Teq-(dT/12.5)*5.,avT-prefact*delta,avT-delta,avT+delta,avT+prefact*delta,Teq+(dT/12.5)*5.,Teq+dT]
+
+    color_list = ["midnightblue", "#1a61bf", "#006bcf", "#1ea5b4", "orange", "#e65727", "#ce1e41", "maroon"]
+    temp_norm = norm(Teq-dT, Teq+dT)
+    tuples = list(zip(map(temp_norm,cvals), color_list))
+    temp_cmap = colors.LinearSegmentedColormap.from_list("my",tuples,N=10000)
+
+    density_plot(ax, dims, data, temp_cmap, temp_norm, cbar_ax)
+
+
+def plot_veff(ax, dims, bcs, data, cbar_ax=None):
+    a = dims[0]
+    _, _, dV = bcs
+    x, _, V = data
+
+    abs_dV = np.abs(dV) * 1e-3
+    av_dV = np.average(V[x > a])
+
+    delta=1e-5
+    prefact=10
     
-col_arr = np.sqrt((Q_Drift_x_arr+Q_delta_x_arr)**2+(Q_Drift_y_arr+Q_delta_y_arr)**2)
+    if dV == 0:
+        abs_dV, delta = 7.5e-7, 1e-9  # magic numbers, should make proportional to bcs
+
+    veff_norm=norm(-abs_dV, +abs_dV)
+    cvals  = [-abs_dV, -abs_dV/2, av_dV-prefact*delta, av_dV-delta, av_dV+delta, av_dV+prefact*delta, abs_dV/2, abs_dV]
+
+    # color_list = ["midnightblue", "#1a61bf", "#006bcf", "#1ea5b4", "orange", "#e65727", "#ce1e41", "maroon"]
+    color_list = [cmaps["viridis"](x) for x in np.linspace(0, 1, 8)]
+
+    tuples = list(zip(map(veff_norm,cvals), color_list))
+    veff_cmap = colors.LinearSegmentedColormap.from_list("my",tuples,N=1000000)
+
+    density_plot(ax, dims, data, veff_cmap, veff_norm, cbar_ax)
     
-sp=ax.streamplot(Xgrid, Ygrid, Q_Drift_x_arr+Q_delta_x_arr, Q_Drift_y_arr+Q_delta_y_arr, color='black', norm = norm_q, linewidth=1.,
-              density=0.8, arrowstyle='-', arrowsize=1.,zorder=1)
-qv = streamQuiver(ax,sp,spacing=.75, scale=35, color='black', headwidth=25, headlength=40, headaxislength=40)
 
-#ax.set_title('Viscous temperature profile',fontsize=20)
+def plot_velocity(ax, dims, data, u_max, cbar_ax=None):
+    norm = colors.Normalize(vmin=0, vmax=u_max, clip=False)
+    cmap = cmaps["viridis"]
+    density_plot(ax, dims, data, cmap, norm, cbar_ax)
 
-ax.set_xlabel(r'$x$ $(\mu {\rm m})$',fontsize=20,labelpad=-1)
-ax.set_ylabel(r'$y$ $(\mu {\rm m})$',fontsize=20,labelpad=5)
-ax.set_aspect('equal')
-ax.tick_params(axis='both', which='both', direction='in',pad=5, labelsize=20)
-ax.tick_params(axis='both', which='both', direction='in',pad=5, labelsize=20)
-ax.set_yticks(np.arange(-8,8.01,1),minor=True)
-ax.set_xticks(np.arange(0,15.01,2),minor=False)
-ax.set_xticks(np.arange(0,15.01,1),minor=True)
-#ax.scatter([3],[3.5],c="white",zorder=10,marker='x',linewidths=2)
-#ax.scatter([3],[-3.5],c="white",zorder=10)
 
-ax.text(-1.3*1.5,4.5*1.5,r'$\mathbf{ a)}$', fontsize=20)
-ax.text(8.5*1.5,2.,r'$T\;\left({\rm K}\right)$', fontsize=20)
-
-ax.set_ylim([-R,R])
-ax.set_xlim([-a,shift+R])
-point_x=2.75
-point_y=3.9
-circle1=pl.Circle((point_x,point_y),.5, alpha=.5, color='black')
-circle2=pl.Circle((point_x,-point_y),.5, alpha=.5, color='black')
-ax.add_patch(circle1)
-ax.add_patch(circle2)
-################################################################
-
-ax = axs[1] # row 0, col 0
-
-avT=TFav
-print(avT)
-delta=0.02 #185572175415345
-delta_T_all=12.5
-ideal_avT=60.0
-norm=colors.FuncNorm((_forward, _inverse), vmin=ideal_avT-delta_T_all,vmax=ideal_avT+delta_T_all)
-
-cvals  = [ideal_avT-delta_T_all,avT-(delta_T_all/12.5)*5.,avT-prefact*delta,avT-delta,avT+delta,avT+prefact*delta,avT+(delta_T_all/12.5)*5.,ideal_avT+delta_T_all]
-
-tuples = list(zip(map(norm,cvals), color_list))
-cmap = matplotlib.colors.LinearSegmentedColormap.from_list("my",tuples,N=1000000)
-
-plc = ax.contourf(Xgrid, Ygrid, T_Fourier_arr, 10000,cmap=cmap,norm=norm)
-for c in plc.collections:
-    c.set_edgecolor("face")
+def plot_all(dims, bcs):
+    a = dims[0]
+    (Teq, dT, dV) = bcs
     
-sp=ax.streamplot(Xgrid, Ygrid,Q_Fourier_x_arr, Q_Fourier_y_arr, color='black', linewidth=1.,
-              density=0.8, arrowstyle='-', arrowsize=1.,zorder=1)
-qv = streamQuiver(ax,sp,spacing=.75, scale=35, color='black', headwidth=25, headlength=40, headaxislength=40)
+    # load the dataset
+    vte_all = np.load("graphiteMay25Results/" + name(dT, dV) + ".npy").T
 
-#ax.set_title('Fourier\'s temperature profile',fontsize=20)
+    x, y = vte_all[(0, 1), :]    
+    vte_temp = vte_all[(0, 1, 2), :]    
+    vte_veff = vte_all[(0, 1, 3), :]
 
-ax.set_xlabel(r'$x$ $(\mu {\rm m})$',fontsize=20,labelpad=-1)
-ax.set_ylabel(r'$y$ $(\mu {\rm m})$',fontsize=20,labelpad=5)
-ax.set_aspect('equal')
-ax.tick_params(axis='both', which='both', direction='in',pad=5,labelsize=20)
-ax.set_yticks(np.arange(0,9.01,1),minor=True)
-ax.set_xticks(np.arange(0,15.01,2),minor=False)
-point_x=2.75
-point_y=3.9
-circle1=pl.Circle((point_x,point_y),.5, alpha=.5, color='black')
-circle2=pl.Circle((point_x,-point_y),.5, alpha=.5, color='black')
-ax.add_patch(circle1)
-ax.add_patch(circle2)
-#ax.scatter([3],[3.5],c="white",zorder=10,marker='x',linewidths=2)
-#ax.scatter([3],[-3.5],c="white",zorder=10)
-ax.set_yticks(np.arange(-8,8.01,1),minor=True)
-ax.set_xticks(np.arange(0,15.01,2),minor=False)
-ax.set_xticks(np.arange(0,15.01,1),minor=True)
-ax.text(-1.3*1.5,4.5*1.5,r'$\mathbf{ b)}$', fontsize=20)
-#ax.text(9.3*1.5,5.9*1.5,r'$T\;\left({\rm K}\right)$', fontsize=20)
+    print("Plotting temperature...")
+    temp_fig, (cbar_ax, plot_ax) = plt.subplots(1, 2, width_ratios=[0.3, 10], figsize=(10, 6), gridspec_kw={"wspace": 0.05})
+    plot_temp(plot_ax, dims, bcs, vte_temp)
+    plot_ax.set_frame_on(False)
+    plot_ax.tick_params(axis="both", which="both", left=False, right=False, top=False, bottom=False)
+    plot_ax.set_xticks(ticks=[], labels=[])
+    plot_ax.set_yticks(ticks=[], labels=[])    
+    # plot_ax.set_xlabel("x [μm]")
+    # plot_ax.set_ylabel("y [μm]")
+    temp_fig.savefig("temperature.png")
 
-ax.set_ylim([-R,R])
-ax.set_xlim([-a,shift+R])
+    print("Plotting effective potential...")
+    veff_fig, (cbar_ax, plot_ax) = plt.subplots(1, 2, width_ratios=[1, 10], figsize=(10, 6), gridspec_kw={"wspace": 0.05})
+    plot_veff(plot_ax, dims, bcs, vte_veff, cbar_ax)
+    plot_ax.set_xlabel("x [μm]")
+    plot_ax.set_ylabel("y [μm]")
+    veff_fig.savefig("effective_potential.png")
 
+    ue = np.sqrt(vte_all[4]**2 + vte_all[5]**2)
+    vte_ue = x, y, ue
+    up = np.sqrt(vte_all[6]**2 + vte_all[7]**2)
+    vte_up = x, y, up
+    print("Max ue: ", np.max(ue))
+    print("Max up: ", np.max(up))
 
-fig.subplots_adjust(right=2)
-cbar_ax = fig.add_axes([1.25, 0.25, 0.015, 0.5])
-cbar=fig.colorbar(plc, cax=cbar_ax, ticks=np.arange(30,90,5))
-cbar.ax.tick_params(labelsize=20)
-
-
-norm_h=colors.FuncNorm((_forward, _inverse), vmin=ideal_avT-5*delta,vmax=ideal_avT+5*delta)
-#colors_cut = cmap(np.linspace((np.arctan(69.7-70)+np.pi/2)/np.pi,(np.arctan(70.3-70)+np.pi/2)/np.pi, cmap.N))
-colors_cut = cmap(np.linspace(norm(ideal_avT-5*delta),norm(ideal_avT+5*delta), cmap.N))
-cmap_cut = matplotlib.colors.LinearSegmentedColormap.from_list('cut', colors_cut)
-cbar_ax2 = fig.add_axes([1.31, 0.35, 0.015, 0.3])
-cbar2 = matplotlib.colorbar.ColorbarBase(cbar_ax2,cmap=cmap_cut,ticks=norm_h([ideal_avT-5*delta,ideal_avT,ideal_avT+5*delta]))
-cbar2.ax.tick_params(labelsize=20)
-cbar2.set_ticklabels([ideal_avT-5*delta,ideal_avT,ideal_avT+5*delta])
-
-
+    print("Plotting ue...")
+    ue_fig, (plot_ax, cbar_ax) = plt.subplots(1, 2, width_ratios=[1, 10], figsize=(10, 6), gridspec_kw={"wspace": 0.05})
+    plot_velocity(plot_ax, dims, vte_ue, np.max(ue), cbar_ax)
+    plot_ax.set_xlabel("x [μm]")
+    plot_ax.set_ylabel("y [μm]")
+    ue_fig.savefig("ue.png")
+    print("Plotting up...")
+    up_fig, (plot_ax, cbar_ax) = plt.subplots(1, 2, width_ratios=[1, 10], figsize=(10, 6), gridspec_kw={"wspace": 0.05})
+    plot_velocity(plot_ax, dims, vte_up, np.max(up)/10, cbar_ax)
+    plot_ax.set_xlabel("x [μm]")
+    plot_ax.set_ylabel("y [μm]")
+    up_fig.savefig("up.png")
 
 
-fig.set_size_inches(18, 16)
-fig.savefig('temp_flux.png', dpi=200, bbox_inches="tight", transparent=True)
+def inversion_plot(ax: axes.Axes, dims, dVs, datas):
+    (a, b, R, d) = dims
+    inversion = np.empty_like(dVs, dtype=float)
+    std = np.empty_like(dVs, dtype=float)
+
+    for it, dV in enumerate(dVs):
+        x, y, T = datas[it][(0, 1, 2), :]
+        T_up = T[(x > a) & (y > 0)]
+        T_down = T[(x > a) & (y < 0)]
+
+        inversion[it] = np.max(T_up) - np.min(T_down)
+        std[it] = np.sqrt(np.std(T_up)**2 + np.std(T_down)**2)
+        xmin, ymin = x[T == np.min(T_down)], y[T == np.min(T_down)]
+        xmax, ymax = x[T == np.max(T_up)], y[T == np.max(T_up)]
+        dmax = np.sqrt((xmax-R-a+d)**2 + ymax**2)
+        dmin = np.sqrt((xmin-R-a+d)**2 + ymin**2)
+        # print(f"{dV=}, {np.average(T[x > a])=}\n{np.max(T_up)=}, (x, y)=({xmax}, {ymax}), {dmax=}\n{np.min(T_down)=}, (x, y)=({xmin}, {ymin}), {dmin=}\n")
+    inversion *= 1000
+    std *= 1000
+
+    cblue = "#29AECB"
+    cred = "#ce1e41"
+    # print(dVs, inversion, std)
+    ax.scatter(dVs, inversion, color=cblue)
+    ax.fill_between(dVs, inversion-std, inversion+std, alpha=0.3, color=cblue) # type: ignore
+    ax.plot(dVs, inversion, color=cblue)
+    ax.set_xlim(left=-6, right=6)
+    ax.set_ylim(bottom=0)
+    ax.set_xlabel("$\\Delta$V [mV]")
+    ax.set_ylabel("T inversion [mK]")
+    ax.annotate("phonon-only\nhydrodynamics", (2.5, 1.85), color=cred, size="x-small")
+
+    ax.hlines(1.8, -10, 10, colors=cred, linestyles="dashed", linewidth=1) # type: ignore
+
+
+def voltage_control_figure(path, dims, Teq, dT, dVs):
+    fig, axs = plt.subplots(2, 6, width_ratios=(1, 3, 10, 1, 13, 10), figsize=(15, 6), gridspec_kw={"hspace": 0.05})
+    ((cbar_heat,   _, left_heat_ax,   _, _,  right_heat_ax), 
+     (cbar_charge, _, left_charge_ax, _, _, right_charge_ax)) = axs
+
+    xlabel, ylabel = "x [μm]", "y [μm]"
+
+    left_charge_ax.set_xlabel(xlabel)
+    left_charge_ax.set_ylabel(ylabel)
+    
+    for ax in left_heat_ax, right_heat_ax, right_charge_ax:
+        ax.xaxis.set_ticklabels([])
+        ax.yaxis.set_ticklabels([])
+
+    gs = axs[0, 0].get_gridspec()
+    for col in (1, 3, 4):
+        for ax in axs[:, col]:
+            ax.remove()
+    fig.tight_layout()
+
+    left_bcs  = (Teq, dT, dVs[0])
+    right_bcs = (Teq, dT, dVs[-1])
+
+    datas = [np.load(path + name(dT, dV) + ".npy").T for dV in dVs]
+    left_temp = datas[0][(0, 1, 2), :]
+    right_temp = datas[-1][(0, 1, 2), :]
+    left_veff = datas[0][(0, 1, 3), :]
+    right_veff = datas[-1][(0, 1, 3), :]
+
+    plot_temp(left_heat_ax,  dims, left_bcs,  left_temp, cbar_heat)
+    plot_temp(right_heat_ax, dims, right_bcs, right_temp)
+    plot_veff(left_charge_ax,  dims, left_bcs,  left_veff, cbar_charge)
+    plot_veff(right_charge_ax, dims, right_bcs, right_veff)
+
+    for ax in left_heat_ax, right_heat_ax, left_charge_ax, right_charge_ax:
+        ax.xaxis.set_major_locator(ticker.MultipleLocator(4))
+        ax.yaxis.set_major_locator(ticker.MultipleLocator(4))
+        # ax.minorticks_off()
+        ax.xaxis.set_minor_locator(ticker.MultipleLocator(1))
+        ax.yaxis.set_minor_locator(ticker.MultipleLocator(1))
+    
+    inversion_ax = fig.add_subplot(gs[:, 4])
+    inversion_plot(inversion_ax, dims, dVs, datas)
+    inversion_ax.xaxis.set_major_locator(ticker.MultipleLocator(3))
+    inversion_ax.xaxis.set_minor_locator(ticker.MultipleLocator(1))
+
+    fig.savefig("inversion.png")
+
+
+def main():
+    plt.style.use("michele.mplstyle")
+    font_manager.fontManager.addfont("Helvetica.ttf")
+
+    dims = (0.5, 1.25, 6, 0.01)
+    Teq, dT = 70, 0.025
+    dVs = (-6, -3, 0, 3, 6)
+    
+    # voltage_control_figure("graphiteMay25Results/", dims, Teq, dT, dVs)
+    # for dV in dVs:
+    #     plot_all(dims, (Teq, dT, dV))
+    plot_all(dims, (Teq, dT, 0))
+
+
+if __name__ == "__main__":
+    main()
