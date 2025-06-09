@@ -1,0 +1,13 @@
+# prefix = "../pdcoo2/153xk-17xq-coupled"
+prefix = "../parameters/graphite/"
+
+transport_coefficients = "coupled_relaxons_transport_coeffs.json"
+real_space_coefficients = "coupled_relaxons_real_space_coeffs.json"
+viscosity = "coupled_relaxons_viscosity.json"
+electron_bandstructure = "electron_bandstructure.json"
+phonon_bandstructure = "phonon_bandstructure.json"
+outdir = "."
+
+dimension = 2
+isotropic = True
+bifluid = True

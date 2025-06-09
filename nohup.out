@@ -1,0 +1,15 @@
+Directory: /u/fs1/br414/MathematicaFEM/
+Import done.
+InformationData[<|ObjectType -> Symbol, Usage -> , Documentation -> None, OwnValues -> None, UpValues -> None, DownValues -> Information`InformationValueForm[DownValues, SlipFactor, {SlipFactor[BottleGeometry`Private`x_, BottleGeometry`Private`y_] :> 1}], SubValues -> None, DefaultValues -> None, NValues -> None, FormatValues -> None, Options -> None, Attributes -> {}, FullName -> BottleGeometry`SlipFactor|>, False]
+1
+Solving VTE.
+VTE solved.
+Calculating stats.
+Exporting.
+Directory: /u/fs1/br414/MathematicaFEM/
+Import done.
+Solving VTE.
+VTE solved.
+InterpolatingFunction
+Exporting solutions...
+Done.

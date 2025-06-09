@@ -1,0 +1,10 @@
+Directory: /u/rscratch/br414/MomentumContributionFEM/graphite/R-6-f-1/
+{{1193.7497488272513, 0.}, {0., 1193.7497488272513}}
+Import and ballistic corrections done.
+Electron length:1.0004057069026548
+Phonon length:2.266321950117736
+Solving VTE.
+PhononMomentumConservation[T, V, {Uex[#1, #2], Uey[#1, #2]} & , {Upx[#1, #2], Upy[#1, #2]} & , SlipFactor]
+VTE solved.
+Exporting solutions...
+Done.

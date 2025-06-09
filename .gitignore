@@ -1,0 +1,10 @@
+*Results*/
+.venv
+__pycache__
+scratch
+*png
+dT-*-dV-*
+dV-*
+R-*-f-*
+parameter_sweep/first_run
+parameter_sweep/mesh-check
