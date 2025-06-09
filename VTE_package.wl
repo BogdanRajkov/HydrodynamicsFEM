@@ -6,6 +6,7 @@ VecVarQ::usage="";
 VarQ::usage="";
 ImportCSV::usage = "Import VTE parameters from a CSV file.";
 AddAlpha::usage = "Add the \[Alpha] parameter to the parameter set.";
+AddSlipViscosity::usage = "";
 RemoveParameter::usage = "Remove a parameter from an Association.";
 RemoveParameters::usage = "Remove several parameters from an Association.";
 SetOptions::usage = "Set default options for plot functions.";
@@ -64,7 +65,15 @@ SetAttributes[RemoveParameters,HoldFirst];
 GetViscosityComponents[\[Eta]_]:={\[Eta][[1,1,2,2]],\[Eta][[1,2,1,2]],\[Eta][[1,2,2,1]]};
 ViscosityFromComponents[{iijj_,ijij_,ijji_}]:=
 {{{{#1+#2+#3,0},{0,#1}},{{0,#2},{#3,0}}},{{{0,#3},{#2,0}},{{#1,0},{0,#1+#2+#3}}}}&@@{iijj,ijij,ijji};
-
+AddSlipViscosity[assoc_,lbl_]:=
+(
+    {a, b, c} = GetViscosityComponents[assoc[lbl]];
+    {k, m, xi} = {a + (b+c)/2, (b+c)/2, (b-c)/2};
+    AssociateTo[assoc,lbl<>"NoSlip"->ViscosityFromComponents[{k, xi, -xi}]];
+    AssociateTo[assoc,lbl<>"Slip"->ViscosityFromComponents[{-m, m, m}]];
+    ClearAll[a,b,c,k,m,xi];
+)
+SetAttributes[AddSlipViscosity,HoldFirst];
 
 (* ::Text:: *)
 (*Ballistic corrections*)
@@ -147,15 +156,19 @@ Sum[#W0p[[j,i]]*Sqrt[#Ctot*#A[[i]]/#Teq]*Grad[T[x,y],{x,y}][[j]],{j,2}]
 ElectronMomentumConservation[T_?VarQ,Veff_?VarQ,Ue_?VecVarQ,Up_?VecVarQ,sf_]:=Table[
 Sum[#W0e[[j,i]]*Sqrt[#Ctot*#G[[i]]/#Teq]*Grad[T[x,y],{x,y}][[j]]
 -#We[[j,i]]*Sqrt[#U*#G[[i]]]*Grad[Veff[x,y],{x,y}][[j]],{j,2}]
--sf[x,y]*Sum[#\[Eta]es[[i,j,k,l]]*H[Ue][[j,l,k]],{j,2},{k,2},{l,2}]
--sf[x,y]*Sum[#\[Eta]ed[[i,j,k,l]]*H[Up][[j,l,k]],{j,2},{k,2},{l,2}]
+-sf[x,y]*Sum[#\[Eta]esSlip[[i,j,k,l]]*H[Ue][[j,l,k]],{j,2},{k,2},{l,2}]
+-sf[x,y]*Sum[#\[Eta]edSlip[[i,j,k,l]]*H[Up][[j,l,k]],{j,2},{k,2},{l,2}]
+-Sum[#\[Eta]esNoSlip[[i,j,k,l]]*H[Ue][[j,l,k]],{j,2},{k,2},{l,2}]
+-Sum[#\[Eta]edNoSlip[[i,j,k,l]]*H[Up][[j,l,k]],{j,2},{k,2},{l,2}]
 +Sum[#Dues[[i,j]]*Sqrt[#G[[i]]*#G[[j]]]*Ue[x,y][[i]]
 +#Dued[[i,j]]*Sqrt[#G[[i]]*#A[[j]]]*Up[x,y][[i]],{j,2}],
 {i,2}]&;
 PhononMomentumConservation[T_?VarQ,Veff_?VarQ,Ue_?VecVarQ,Up_?VecVarQ,sf_]:=Table[
 Sum[#W0p[[j,i]]*Sqrt[#Ctot*#A[[i]]/#Teq]*Grad[T[x,y],{x,y}][[j]],{j,2}]
--sf[x,y]*Sum[#\[Eta]ps[[i,j,k,l]]*H[Up][[j,l,k]],{j,2},{k,2},{l,2}]
--sf[x,y]*Sum[#\[Eta]pd[[i,j,k,l]]*H[Ue][[j,l,k]],{j,2},{k,2},{l,2}]
+-sf[x,y]*Sum[#\[Eta]psSlip[[i,j,k,l]]*H[Up][[j,l,k]],{j,2},{k,2},{l,2}]
+-sf[x,y]*Sum[#\[Eta]pdSlip[[i,j,k,l]]*H[Ue][[j,l,k]],{j,2},{k,2},{l,2}]
+-Sum[#\[Eta]psNoSlip[[i,j,k,l]]*H[Up][[j,l,k]],{j,2},{k,2},{l,2}]
+-Sum[#\[Eta]pdNoSlip[[i,j,k,l]]*H[Ue][[j,l,k]],{j,2},{k,2},{l,2}]
 +Sum[#Dups[[i,j]]*Sqrt[#A[[i]]*#A[[j]]]*Up[x,y][[i]]
 +#Dupd[[i,j]]*Sqrt[#A[[i]]*#G[[j]]]*Ue[x,y][[i]],{j,2}],
 {i,2}]&;
@@ -210,8 +223,8 @@ BifluidSolve[vars_, bcs_, params_, reg_, sf_] := (
       "FiniteElement", 
       "InterpolationOrder" -> InterpolationOrderHelper[vars],
       "IntegrationOrder" -> 5
-      }
-    ,AccuracyGoal -> 5,
+      },
+    AccuracyGoal -> 5,
     PrecisionGoal -> 5
     ]
    );

@@ -1,4 +1,0 @@
-necessary files:
-
-- run_temp/voltage.sh is the "main" script
-- it alters template.wls, but some paths are still hard-coded into template.wls

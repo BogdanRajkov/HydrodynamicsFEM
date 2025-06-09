@@ -4,13 +4,12 @@
 (* ::Title:: *)
 (*Steady-state solution of the viscous thermoelectric equations*)
 
-name = "graphiteApr25";
-scaleFactor=1;
-dims={0.5, 1.25, 6, 0.01}*scaleFactor;
-viscBound=0.1*scaleFactor;
+name = "graphite";
+dims={0.5, 1.25, 6, 0.01};
+viscBound=0.01;
+bLength = viscBound/5;
 {a,b,R,d}=dims;
-(*dims = {15, 9};
-{length, width} = dims;*)
+eLength = R/5;
 
 {\[Delta]T,\[Delta]V,suffix}={!dT,!dV,!suffix};
 
@@ -43,18 +42,23 @@ ClearAll[Qdelta,QEl,QPh,QTot,Jdelta,JD,JTot];
 (* ::Input::Initialization:: *)
 DiffData = Import[dataDirectory <> "effective_coefficients.csv", "Dataset", HeaderLines -> {0, 1}];
 DiffParameters = Composition[AddAlpha, ImportCSV][DiffData];
-AssociateTo[DiffParameters, "NoMarkers" -> Max[NDSolve`FEM`ElementMarkers[(emesh @@ dims)["BoundaryElements"]]]];
+AssociateTo[DiffParameters, "NoMarkers" -> Max[NDSolve`FEM`ElementMarkers[emesh[dims, bLength, eLength]["BoundaryElements"]]]];
 DiffParameters["Seebeck"] = {{1, 0}, {0, 1}}*(#\[Alpha][[1, 1]]/#\[Sigma][[1, 1]]/#Teq) &@ DiffParameters;
 
 Data = Import[dataDirectory <> "effective_coefficients.csv", "Dataset", HeaderLines -> {0, 1}];
 Parameters = Composition[AddAlpha, ImportCSV][Data];
-AssociateTo[Parameters, "NoMarkers" -> Max[NDSolve`FEM`ElementMarkers[(emesh @@ dims)["BoundaryElements"]]]];
+AssociateTo[Parameters, "NoMarkers" -> Max[NDSolve`FEM`ElementMarkers[emesh[dims, bLength, eLength]["BoundaryElements"]]]];
 Parameters["Seebeck"] = {{1, 0}, {0, 1}}*(#\[Alpha][[1, 1]]/#\[Sigma][[1, 1]]/#Teq) &@ Parameters;
+AddSlipViscosity[Parameters, "\[Eta]es"];
+AddSlipViscosity[Parameters, "\[Eta]ed"];
+AddSlipViscosity[Parameters, "\[Eta]ps"];
+AddSlipViscosity[Parameters, "\[Eta]pd"];
+Print[Parameters];
 
 Print["Import and ballistic corrections done."];
 
-(*Export[resultsDirectory<>"boundary.png", ToElementMesh[totalBoundary[a, b, R, d, 0.1]]["Wireframe"]];
-Export[resultsDirectory<>"mesh.png", emesh[dims]["Wireframe"]];*)
+(*Export[dir<>"mesh.png", emesh[dims, bLength, eLength]["Wireframe"]];
+Export[dir<>"boundary.png", emesh[dims, bLength, eLength]["Wireframe"["MeshElement"->"BoundaryElements","MeshElementMarkerStyle"->Black,"MeshElementStyle"->{Red,Blue,Green,Yellow}]]];*)
 
 (*Checking DDN parameters*)
 ClearAll[MomMatrix];
@@ -83,8 +87,8 @@ Print["Solving VTE."];
 Print[PhononMomentumConservation[T, V, U[Uex, Uey], U[Upx, Upy], SlipFactor]]
 bcs = (DirichletBCs[T, V, U[Uex, Uey], U[Upx, Upy], \[Delta]T, \[Delta]V])[Parameters]
 diffBcs = (DirichletBCs[T, V, \[Delta]T, \[Delta]V])[DiffParameters]
-solutionVTE = BifluidSolve[{T, V, U[Uex, Uey], U[Upx, Upy]}, bcs, Parameters, emesh @@ dims, SlipFactor];
-solutionDiffusive = BifluidSolve[{T, V}, diffBcs, DiffParameters, emesh @@ dims, SlipFactor];
+solutionVTE = BifluidSolve[{T, V, U[Uex, Uey], U[Upx, Upy]}, bcs, Parameters, emesh[dims, bLength, eLength], SlipFactor];
+solutionDiffusive = BifluidSolve[{T, V}, diffBcs, DiffParameters, emesh[dims, bLength, eLength], SlipFactor];
 
 
 (* ::Input::Initialization:: *)

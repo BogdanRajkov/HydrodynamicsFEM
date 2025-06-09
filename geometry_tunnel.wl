@@ -35,9 +35,9 @@ diskCentre[a_,R_,d_]:={a+R-d,0};
 (*Improve accuracy by adjusting these parameters*)
 (*Michele used R/40 and AccuracyGoal->8 for publication*)
 (*R/10 and AccuracyGoal->4 are fine for quick calculations*)
-emesh[a_,b_,R_,d_]:=ToElementMesh[\[CapitalOmega][{a,b,R,d}],
-"MaxCellMeasure"->{"Length"->R/20.0},
-AccuracyGoal->5,MeshQualityGoal->1];
+bmesh[{a_,b_,R_,d_},bLength_]:=BoundaryDiscretizeRegion[\[CapitalOmega][{a,b,R,d}],MaxCellMeasure->{"Length"->bLength},PrecisionGoal->4];
+emesh[{a_,b_,R_,d_},bLength_,eLength_]:=ToElementMesh[bmesh[{a,b,R,d},bLength],MaxCellMeasure->{"Length"->eLength},AccuracyGoal->6,MeshQualityGoal->1];
+(*emesh[a_,b_,R_,d_]:=ToElementMesh[\[CapitalOmega][{a,b,R,d}],"MaxCellMeasure"->{"Length"->R/25.0},AccuracyGoal->6,MeshQualityGoal->1];*)
 
 ClearAll[slipFactor,totalBoundary,setSlipFactor];
 opening[a_,R_,d_]:=(R^2-(diskCentre[a,R,d][[1]]-a)^2)^0.5;
@@ -46,7 +46,7 @@ BooleanRegion[((#1 || #2) && !#3 && !#4 && !#5)&,{
 Disk[diskCentre[a,R,d],R],
 Rectangle[{-a,-b},{a,b}],
 Disk[diskCentre[a,R,d],R-viscBound],Rectangle[{-a+viscBound,-b+viscBound},{a-viscBound,b-viscBound}],
-Rectangle[{a/2,-3opening[a,R,d]/4},{a+R/2,3opening[a,R,d]/4}]}];
+Rectangle[{a/2,-opening[a,R,d]+viscBound},{a+R/2,opening[a,R,d]-viscBound}]}];
 SetSlipFactor[{a_,b_,R_,d_},slipLength_,viscBound_]:=(
 (SlipFactor[x_,y_]:=
 If[RegionMember[#,{x,y}],slipLength,1];)&@totalBoundary[a,b,R,d,viscBound]);

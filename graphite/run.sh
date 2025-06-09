@@ -1,12 +1,12 @@
 #!/bin/bash
 
 export MATHEMATICA_USERBASE="~/.Mathematica"
-dT=0.025
+dT=0
 
 R=6
 f=1
 
-for dV in 6 0 -6
+for dV in 6
 do
 
 dir="dT-$dT-K-dV-$dV-mV"
@@ -27,11 +27,11 @@ nice -14 math -script template.wls >& out.log
 
 cd ..
 
-path="/scratch/br414/MomContribFEM/graphiteMay25/noSlip-old-dT-${dT}K-dV-${dV}mV/"
+path="/scratch/br414/MomContribFEM/graphite/dT-${dT}K-dV-${dV}mV/"
 for name in Q J solutions; do python ../csv2npy.py "${path}${name}.csv"; done
 
-cp "${path}solutions.npy" "../graphiteMay25Results/noSlip-old-dT-${dT}K-dV-${dV}mV-ballLength-0.26um.npy"
-# cp "${path}Q.npy" "../graphiteMay25Results/dT-${dT}K-dV-${dV}mV-ballLength-0.26um-Q.npy"
-# cp "${path}J.npy" "../graphiteMay25Results/dT-${dT}K-dV-${dV}mV-ballLength-0.26um-J.npy"
+cp "${path}solutions.npy" "../graphiteResults/dT-${dT}K-dV-${dV}mV-ballLength-0.26um.npy"
+# cp "${path}Q.npy" "../graphiteResults/dT-${dT}K-dV-${dV}mV-ballLength-0.26um-Q.npy"
+# cp "${path}J.npy" "../graphiteResults/dT-${dT}K-dV-${dV}mV-ballLength-0.26um-J.npy"
 
 done
