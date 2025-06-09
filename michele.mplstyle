@@ -1,0 +1,57 @@
+font.size : 12
+#font.family : "Helvetica"
+#font.sans-serif : "Arial"
+
+# backend : agg
+
+text.latex.preamble : \usepackage{siunitx}\sisetup{detect-all}\usepackage{helvet}\usepackage{sansmath}\sansmath
+
+savefig.dpi : 150
+savefig.bbox : "tight"
+#savefig.transparent : True
+
+legend.frameon : False
+legend.loc : "best"
+legend.handlelength : 1
+legend.borderpad : 0.3
+legend.columnspacing : 1.5
+
+#c_orange=np.array([172./255., 90./255., 22./255.,1.0])
+#c_red_nature=np.array([206./255., 30./255., 65./255.,1.0])
+#c_green_nature=np.array([96./255., 172./255., 63./255.,1.0])
+#c_blue_nature=np.array([48./255., 58./255., 143./255.,1.0])
+#c_orange_nature=np.array([245./255., 128./255., 32./255.,1.0])
+#c_cyan_nature=np.array([30./255., 165./255., 180./255.,1.0])
+#c_black_nature=np.array([0./255., 0./255., 0./255.,1.0])
+
+axes.linewidth : 1
+axes.axisbelow : False
+axes.prop_cycle: cycler('color', [[172./255., 90./255., 22./255.,1.0], [206./255., 30./255., 65./255.,1.0], [96./255., 172./255., 63./255.,1.0], [48./255., 58./255., 143./255.,1.0], [245./255., 128./255., 32./255.,1.0], [30./255., 165./255., 180./255.,1.0], [0./255., 0./255., 0./255.,1.0]])
+
+xtick.minor.visible : True
+ytick.minor.visible : True
+xtick.direction : "in"
+ytick.direction : "in"
+# xtick.minor.ndivs : 2
+# ytick.minor.ndivs : 2
+
+xtick.major.width : 1
+ytick.major.width : 1
+xtick.minor.width : 1
+ytick.minor.width : 1
+
+ytick.right : True
+xtick.top : True
+
+xtick.major.size : 6
+ytick.major.size : 6
+xtick.minor.size : 3
+ytick.minor.size : 3
+
+xtick.major.pad : 7
+ytick.major.pad : 7
+
+lines.markeredgewidth : 2
+lines.marker : ""
+lines.linewidth : 2
+lines.markersize : 7
