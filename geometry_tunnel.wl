@@ -4,7 +4,7 @@ BeginPackage["TunnelGeometry`"];
 Needs["NDSolve`FEM`"];
 
 \[CapitalOmega]::usage = "Return the region in which the equations are solved.";
-emesh::usage = "Return the discretised mesh of the region where equations are sovled.";
+emesh::usage = "Return the discretised mesh of the region where equations are solved.";
 DirichletBCs::usage = "Return the set of boundary conditions appropriate for the chosen geometry.";
 defaults::usage = "Default settings for plots.";
 SetPlotFunctions::usage = "Set correct dimensions for plot functions.";

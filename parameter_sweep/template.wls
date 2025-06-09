@@ -4,6 +4,7 @@
 (* ::Title:: *)
 (*Steady-state solution of the viscous thermoelectric equations*)
 
+name = "!name";
 scaleFactor=!factor;
 dims={0.5, 1.25, !R, 0.01}*scaleFactor;
 viscBound=0.1*scaleFactor;
@@ -12,14 +13,15 @@ viscBound=0.1*scaleFactor;
 {\[Delta]T,\[Delta]V,suffix}={!dT,!dV,!suffix};
 
 dir = DirectoryName @ $InputFileName;
-dataDirectory = dir <> "/../../";
-resultsDirectory = "/scratch/br414/HydrodynamicsFEM/pdcoo2/a-" <> ToString[
-    a] <> "-b-" <> ToString[b] <> "-R-" <> ToString[R] <> suffix <> "/";
+libDirectory = "~/MathematicaFEM/";
+dataDirectory = "../";
+resultsDirectory = ("/scratch/br414/HydrodynamicsFEM/" <> name <> "/" <>
+    "R-" <> ToString[R] <> "-f-" <> ToString[scaleFactor] <> suffix <> "/");
 Print["Directory: " <> dir];
 
 (* ::Input::Initialization:: *)
-Get[dataDirectory<>"geometry_tunnel.wl"];
-Get[dataDirectory<>"VTE_package.wl"];
+Get[libDirectory<>"geometry_tunnel.wl"];
+Get[libDirectory<>"VTE_package.wl"];
 Needs["NDSolve`FEM`"];
 
 

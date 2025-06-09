@@ -15,21 +15,36 @@ def csv_to_npy(path = ""):
     data = np.array(raw_data)
     np.save("solutions", data)
 
-def get_triangulation(a, b, R, data):
-    x, y, T, V, uex, uey, upx, upy = data.T
-    print('T min bottom half: ', T[y < 0].min())
-    print('T max upper  half: ', T[y > 0].max())
+
+def get_dims(path=""):
+    with open(path + "dims.csv", newline="") as file:
+        reader = csv.reader(file, delimiter=",", quotechar='"')
+
+        header = reader.__next__()  # read header line
+        dims = []
+        for row in reader:
+            dims += [float(row[0])]
+    
+    a, b, R, d, viscBound, scaleFactor = dims
+    return a, b, R, d
+    
+
+def get_triangulation(a, b, R, d, data):
+    x, y, z = data
     triangulation = tri.Triangulation(x,y)
     in_rect = (x > -a) & (x < a) & (y > -b) & (y < b)
-    in_circle = (x-a-R)**2 + y**2 < R**2
+    in_circle = (x-a-R+d)**2 + y**2 < R**2
     rect_mask = np.all(in_rect[triangulation.triangles], axis=-1)
     circle_mask = np.all(in_circle[triangulation.triangles], axis=-1)
     rect_tri = tri.Triangulation(x, y, triangulation.triangles, np.logical_not(rect_mask | circle_mask))
-    plt.tricontourf(rect_tri, T, levels=1000)
+    plt.tricontourf(rect_tri, z, levels=1000)
     plt.colorbar()
     plt.gca().set_aspect('equal')
     plt.show()
 
-a, b, R = 0.25, 0.625, 0.5
-# csv_to_npy(f"/scratch/br414/HydrodynamicsFEM/pdcoo2/a-0.25-b-0.625-R-0.5-temp/")
-get_triangulation(a, b, R, np.load("solutions.npy"))
+a, b, R, d = get_dims("./")
+csv_to_npy("./")
+data = np.load("solutions.npy")
+x, y, T, V, uex, uey, upx, upy = data.T
+z = np.sqrt(upx**2 + upy**2)
+get_triangulation(a, b, R, d, (x, y, z))

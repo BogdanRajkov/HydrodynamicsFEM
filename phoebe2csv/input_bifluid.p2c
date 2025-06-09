@@ -1,5 +1,5 @@
 # prefix = "../pdcoo2/153xk-17xq-coupled"
-prefix = "../graphite/CoupledTransportData/ntype/1e20/70K/el.279.ph.31"
+prefix = "../parameters/graphite/"
 
 transport_coefficients = "coupled_relaxons_transport_coeffs.json"
 real_space_coefficients = "coupled_relaxons_real_space_coeffs.json"

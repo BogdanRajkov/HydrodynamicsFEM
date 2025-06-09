@@ -1,6 +1,7 @@
 #!/bin/bash
 
-export MATHEMATICA_USERBASE="./scratch"
+export MATHEMATICA_USERBASE="~/.Mathematica/"
+name=graphite
 dT=10
 dV=0
 
@@ -18,6 +19,7 @@ cd $dir
 cp ../template.wls .
 
 # adjust the relax.in parameters
+sed -i "/!name/s/!name/$name/" template.wls
 sed -i "/!R/s/!R/$R/" template.wls
 sed -i "/!factor/s/!factor/$f/" template.wls
 sed -i "/!dT/s/!dT/$dT/" template.wls

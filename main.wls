@@ -13,8 +13,7 @@ viscBound=0.1*scaleFactor;
 
 dir = DirectoryName @ $InputFileName;
 dataDirectory = dir <> "/../../";
-resultsDirectory = "/scratch/br414/HydrodynamicsFEM/pdcoo2/a-" <> ToString[
-    a] <> "-b-" <> ToString[b] <> "-R-" <> ToString[R] <> suffix <> "/";
+resultsDirectory = "./scratch/graphite/R-" <> ToString[R] <> "-f-" <> ToString[scaleFactor] <> suffix <> "/";
 Print["Directory: " <> dir];
 Print["Results directory: " <> resultsDirectory];
 
