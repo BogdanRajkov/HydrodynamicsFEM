@@ -9,7 +9,7 @@ dims={0.5, 1.25, 6, 0.01};
 viscBound=0.01;
 bLength = viscBound/5;
 {a,b,R,d}=dims;
-eLength = R/5;
+eLength = R/20;
 
 {\[Delta]T,\[Delta]V,suffix}={!dT,!dV,!suffix};
 
