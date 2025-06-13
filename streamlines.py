@@ -1,4 +1,9 @@
 import numpy as np
+from numpy import ma, ndarray
+import matplotlib.pyplot as plt
+from matplotlib.contour import QuadContourSet
+import scipy
+import scipy.interpolate
 
 def streamQuiver(ax,sp,*args,spacing=None,n=5,**kwargs):
     """ Plot arrows from streamplot data  
@@ -106,3 +111,85 @@ def streamQuiver(ax,sp,*args,spacing=None,n=5,**kwargs):
     # Plot arrows
     qv=ax.quiver(ar_x, ar_y, ar_dx, ar_dy, *args, angles='xy', **kwargs)
     return qv
+
+
+def integrate_potential(x, y, qx, qy, psi, xm, ym, set_gauge=False):
+    mask = xm[:, np.newaxis] & ym[np.newaxis, :]
+    dx, dy = x[1, 0] - x[0, 0], y[0, 1] - y[0, 0]
+    psi[mask] = np.cumsum(qx, axis=1) * dy - np.cumsum(qy, axis=0) * dx
+
+
+def solenoidal_streamlines():
+    pass
+    # q_all = np.load(f"{path}Q-{name(dT,dV)}.npy")
+    # q_tot = q_all[:, :, (0, 1, 10, 11)]  # x, y, Qx, Qy
+    # x, y, qx, qy = q_tot[..., 0], q_tot[..., 1], q_tot[..., 2], q_tot[..., 3]
+    # qx, qy = np.nan_to_num(qx), np.nan_to_num(qy)
+    # dx, dy = x[1, 0] - x[0, 0], y[0, 1] - y[0, 0]
+    # psi = np.cumsum(qx, axis=0) * dy - np.cumsum(qy, axis=1) * dx
+    # data = np.stack((x, y, psi), axis=-1)
+    # data = data.reshape((data.shape[0] * data.shape[1], -1)).T
+
+    # x, y, eps = data[0], data[1], -2e-3
+    # mask = in_rect(x, y, (-a, -b), (a, b), eps) | in_circle(x, y, (a+R-d, 0), R, eps)
+    # data = data[:, mask]
+
+    # psi_fig, (cbar_ax, plot_ax) = tunnel_fig_template()
+    # psi_min, psi_max = (0.99e-16, 1.01e-16)
+    # density_plot(plot_ax, dims, data, cbar_ax)
+    # psi_fig.savefig("psi.png")
+
+
+def add_arrowheads(contours: QuadContourSet, x, y, q, narrows: int):
+    paths = contours.get_paths()
+    ax = contours.axes
+    
+    # midpoints will serve as arrow positions
+    midpoints: ma.MaskedArray = ma.empty((len(paths)*narrows, 2))
+    # orientation: ma.MaskedArray = ma.empty((len(paths)*narrows, 2))
+    for it, path in enumerate(paths):
+        vertices: np.ndarray[np.dtype[float]] = path.vertices  # type:ignore
+        nvertices: int = vertices.shape[0]
+        if nvertices == 0:
+            midpoints[it] = ma.masked
+            # orientation[it] = ma.masked
+        else:
+            midpoints[it] = vertices[nvertices // 2]
+            # orientation[it] = vertices[nvertices // 2 + 1] - vertices[nvertices // 2]
+
+    # now get arrow orientations by interpolating the vector field q
+    # x and y must have shapes (nx,), (ny,) -- these are grid points
+    # q must have a shape (nx, ny, 2) -- vector field q at each point on the grid
+    # arrow_pos must have a shape (narrows, 2) -- x, y coords for each arrow
+    normalised_q = q/np.linalg.norm(q, axis=-1)[..., np.newaxis]
+    q_int = ma.array(
+        scipy.interpolate.interpn((x, y), normalised_q, midpoints, method="nearest"),
+        mask = midpoints.mask
+    )
+    colors = contours.colorizer.to_rgba(contours.cvalues)  # type:ignore
+    lw: float = contours.get_linewidth()[0] # type:ignore
+
+    ax.quiver(
+        midpoints[:, 0], midpoints[:, 1], 
+        q_int[:, 0], q_int[:, 1],
+        pivot="mid",
+        # scale_units="inches", scale=72,
+        color=colors, zorder=2,
+        width=lw/72, units="inches"  # type:ignore
+    )
+
+
+def test():
+    t = np.linspace(0, 3)
+    x, y = np.meshgrid(t, t)
+    z = x**2 + y**2
+    vec_field = np.stack((-y, x), axis=-1)
+    qset = plt.contour(x, y, z)
+    add_arrowheads(qset, t, t, vec_field, 1)
+    plt.colorbar()
+    plt.savefig("test.png")
+    return qset
+
+
+if __name__ == "__main__":
+    test()

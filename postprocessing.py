@@ -6,27 +6,26 @@ from matplotlib import colormaps as cmaps # type: ignore
 from matplotlib import font_manager
 
 from scipy.interpolate import NearestNDInterpolator
+# from scipy.ndimage import gaussian_filter
 
 import streamlines
 
-def in_rect(xs, ys, p1, p2):
-    eps = 8e-2
+def in_rect(xs, ys, p1, p2, eps=0.):
     return (p1[0]-eps <= xs) & (xs <= p2[0]+eps) & (p1[1]-eps <= ys) & (ys <= p2[1]+eps)
 
 
-def in_circle(xs, ys, origin, R):
+def in_circle(xs, ys, origin, R, eps=0.):
     x0, y0 = origin
-    eps = 8e-2
     return (xs-x0)**2 + (ys-y0)**2 <= (R+eps)**2
 
 
-def get_mask(tri, dims, xs, ys):
+def get_mask(tri, dims, xs, ys, eps=0.):
     a, b, R, d = dims
 
-    tunnel = in_rect(xs, ys, (-a, -b), (a, b))
+    tunnel = in_rect(xs, ys, (-a, -b), (a, b), eps)
     tunnel_mask = np.all(tunnel[tri.triangles], axis=-1)
     
-    chamber = in_circle(xs, ys, (a+R-d, 0), R)
+    chamber = in_circle(xs, ys, (a+R-d, 0), R, eps)
     chamber_mask = np.all(chamber[tri.triangles], axis=-1)
 
     # return main_channel | upper_channel | bottom_channel
@@ -37,7 +36,7 @@ def get_dims(path=""):
     with open(path + "dims.csv", newline="") as file:
         reader = csv.reader(file, delimiter=",", quotechar='"')
 
-        header = reader.__next__()  # read header line
+        _ = reader.__next__()  # read header line
         dims = []
         for row in reader:
             dims += [float(row[0])]
@@ -117,21 +116,27 @@ def stream_density_plot(dims, data, ax: axes.Axes, cmap, norm):
     ax.set_xlim(-6, 4)
 
 
-def density_plot(plot_ax, dims, data, cmap, norm, cbar_ax=None):
+def density_plot(plot_ax, dims, data, cbar_ax=None, **kwargs):
     for ax in (plot_ax, ):
         for axis in ax.xaxis, ax.yaxis:
             axis.set_minor_locator(ticker.AutoMinorLocator(2))
 
     x, y, z = data
-    triangulation = tri.Triangulation(x + dims[0],y)
-    mask = get_mask(triangulation, dims, x, y)
-    triangulation.set_mask(mask)
 
-    plot_ax.tricontourf(triangulation, z, levels=999, cmap=cmap, norm=norm)
+    if "levels" not in kwargs.keys():
+        kwargs["levels"] = 999
+
+    contours = plot_ax.contourf(x + dims[0], y, z, **kwargs)
     plot_ax.set_aspect('equal')
 
     if cbar_ax is not None:
-        plt.colorbar(cm.ScalarMappable(cmap=cmap, norm=norm), cax=cbar_ax)
+        if "cmap" in kwargs.keys() and "norm" in kwargs.keys():
+            plt.colorbar(cm.ScalarMappable(kwargs["norm"], kwargs["cmap"]), cax=cbar_ax)
+        else:
+            plt.colorbar(contours, cax=cbar_ax)
+    
+    plot_ax.set_xlabel("x [μm]")
+    plot_ax.set_ylabel("y [μm]")
 
 
 def name(dT, dV):
@@ -160,7 +165,7 @@ def plot_temp(ax, dims, bcs, data, cbar_ax=None):
     tuples = list(zip(map(temp_norm,cvals), color_list))
     temp_cmap = colors.LinearSegmentedColormap.from_list("my",tuples,N=10000)
 
-    density_plot(ax, dims, data, temp_cmap, temp_norm, cbar_ax)
+    density_plot(ax, dims, data, cmap=temp_cmap, norm=temp_norm, cbar_ax=cbar_ax)
 
 
 def plot_veff(ax, dims, bcs, data, cbar_ax=None):
@@ -186,42 +191,39 @@ def plot_veff(ax, dims, bcs, data, cbar_ax=None):
     tuples = list(zip(map(veff_norm,cvals), color_list))
     veff_cmap = colors.LinearSegmentedColormap.from_list("my",tuples,N=1000000)
 
-    density_plot(ax, dims, data, veff_cmap, veff_norm, cbar_ax)
+    density_plot(ax, dims, data, cmap=veff_cmap, norm=veff_norm, cbar_ax=cbar_ax)
     
 
 def plot_velocity(ax, dims, data, u_max, cbar_ax=None):
     norm = colors.Normalize(vmin=0, vmax=u_max, clip=False)
     cmap = cmaps["viridis"]
-    density_plot(ax, dims, data, cmap, norm, cbar_ax)
+    density_plot(ax, dims, data, cmap=cmap, norm=norm, cbar_ax=cbar_ax)
+
+
+def tunnel_fig_template() -> tuple[figure.Figure, tuple[axes.Axes, axes.Axes]]:
+    return plt.subplots(1, 2, width_ratios=[1, 10], figsize=(10, 6), gridspec_kw={"wspace": 0.05})
 
 
 def plot_all(dims, bcs):
-    a = dims[0]
     (Teq, dT, dV) = bcs
     
     # load the dataset
-    vte_all = np.load("graphiteMay25Results/" + name(dT, dV) + ".npy").T
+    vte_all = np.load("Results/" + name(dT, dV) + ".npy")
+    nx, ny, nv = vte_all.shape
+    vte_all = vte_all.reshape(nx*ny, nv).T
 
     x, y = vte_all[(0, 1), :]    
     vte_temp = vte_all[(0, 1, 2), :]    
     vte_veff = vte_all[(0, 1, 3), :]
 
     print("Plotting temperature...")
-    temp_fig, (cbar_ax, plot_ax) = plt.subplots(1, 2, width_ratios=[0.3, 10], figsize=(10, 6), gridspec_kw={"wspace": 0.05})
-    plot_temp(plot_ax, dims, bcs, vte_temp)
-    plot_ax.set_frame_on(False)
-    plot_ax.tick_params(axis="both", which="both", left=False, right=False, top=False, bottom=False)
-    plot_ax.set_xticks(ticks=[], labels=[])
-    plot_ax.set_yticks(ticks=[], labels=[])    
-    # plot_ax.set_xlabel("x [μm]")
-    # plot_ax.set_ylabel("y [μm]")
+    temp_fig, (cbar_ax, plot_ax) = tunnel_fig_template()
+    plot_temp(plot_ax, dims, bcs, vte_temp, cbar_ax)
     temp_fig.savefig("temperature.png")
 
     print("Plotting effective potential...")
-    veff_fig, (cbar_ax, plot_ax) = plt.subplots(1, 2, width_ratios=[1, 10], figsize=(10, 6), gridspec_kw={"wspace": 0.05})
+    veff_fig, (cbar_ax, plot_ax) = tunnel_fig_template()
     plot_veff(plot_ax, dims, bcs, vte_veff, cbar_ax)
-    plot_ax.set_xlabel("x [μm]")
-    plot_ax.set_ylabel("y [μm]")
     veff_fig.savefig("effective_potential.png")
 
     ue = np.sqrt(vte_all[4]**2 + vte_all[5]**2)
@@ -232,16 +234,12 @@ def plot_all(dims, bcs):
     print("Max up: ", np.max(up))
 
     print("Plotting ue...")
-    ue_fig, (plot_ax, cbar_ax) = plt.subplots(1, 2, width_ratios=[1, 10], figsize=(10, 6), gridspec_kw={"wspace": 0.05})
+    ue_fig, (plot_ax, cbar_ax) = tunnel_fig_template()
     plot_velocity(plot_ax, dims, vte_ue, np.max(ue), cbar_ax)
-    plot_ax.set_xlabel("x [μm]")
-    plot_ax.set_ylabel("y [μm]")
     ue_fig.savefig("ue.png")
     print("Plotting up...")
-    up_fig, (plot_ax, cbar_ax) = plt.subplots(1, 2, width_ratios=[1, 10], figsize=(10, 6), gridspec_kw={"wspace": 0.05})
+    up_fig, (plot_ax, cbar_ax) = tunnel_fig_template()
     plot_velocity(plot_ax, dims, vte_up, np.max(up)/10, cbar_ax)
-    plot_ax.set_xlabel("x [μm]")
-    plot_ax.set_ylabel("y [μm]")
     up_fig.savefig("up.png")
 
 
@@ -257,10 +255,10 @@ def inversion_plot(ax: axes.Axes, dims, dVs, datas):
 
         inversion[it] = np.max(T_up) - np.min(T_down)
         std[it] = np.sqrt(np.std(T_up)**2 + np.std(T_down)**2)
-        xmin, ymin = x[T == np.min(T_down)], y[T == np.min(T_down)]
-        xmax, ymax = x[T == np.max(T_up)], y[T == np.max(T_up)]
-        dmax = np.sqrt((xmax-R-a+d)**2 + ymax**2)
-        dmin = np.sqrt((xmin-R-a+d)**2 + ymin**2)
+        # xmin, ymin = x[T == np.min(T_down)], y[T == np.min(T_down)]
+        # xmax, ymax = x[T == np.max(T_up)], y[T == np.max(T_up)]
+        # dmax = np.sqrt((xmax-R-a+d)**2 + ymax**2)
+        # dmin = np.sqrt((xmin-R-a+d)**2 + ymin**2)
         # print(f"{dV=}, {np.average(T[x > a])=}\n{np.max(T_up)=}, (x, y)=({xmax}, {ymax}), {dmax=}\n{np.min(T_down)=}, (x, y)=({xmin}, {ymin}), {dmin=}\n")
     inversion *= 1000
     std *= 1000
@@ -329,19 +327,67 @@ def voltage_control_figure(path, dims, Teq, dT, dVs):
     fig.savefig("inversion.png")
 
 
-def main():
+def main(path):
     plt.style.use("michele.mplstyle")
     font_manager.fontManager.addfont("Helvetica.ttf")
 
     dims = (0.5, 1.25, 6, 0.01)
+    a, b, R, d = dims
     Teq, dT = 70, 0.025
     dVs = (-6, -3, 0, 3, 6)
     
     # voltage_control_figure("graphiteMay25Results/", dims, Teq, dT, dVs)
     # for dV in dVs:
     #     plot_all(dims, (Teq, dT, dV))
-    plot_all(dims, (Teq, dT, 0))
+    dV = dVs[0]
+    bcs = (Teq, dT, dV)
+
+    vte_temp = np.load(f"{path}{name(dT, dV)}.npy")[:, :, (0, 1, 2)]
+    x, y, T = vte_temp.transpose((2, 0, 1))
+    eps = -2e-3
+    mask = in_rect(x, y, (-a, -b), (a, b), eps) | in_circle(x, y, (a+R-d, 0), R, eps)
+    T = np.ma.masked_array(T, ~mask)
+    
+    q_all = np.load(f"{path}Q-{name(dT,dV)}.npy")
+    q_tot = q_all[:, :, (0, 1, 10, 11)]  # x, y, Qx, Qy
+    qx, qy = q_tot[..., 2], q_tot[..., 3]
+
+    temp_fig, (cbar_ax, plot_ax) = tunnel_fig_template()
+    plot_temp(plot_ax, dims, bcs, (x, y, T), cbar_ax)
+
+    psi = np.zeros_like(x)
+    dx, dy = x[1, 0] - x[0, 0], y[0, 1] - y[0, 0]
+    qx, qy = np.nan_to_num(qx), np.nan_to_num(qy)
+    tmp = np.cumsum(qx, axis=1) * dy
+    psi = tmp - tmp[:, 600:601] - np.cumsum(qy[:, 600:601], axis=0) * dx
+    psi = np.ma.masked_array(psi, ~mask)
+
+    lvls = np.array(
+        [-6.2495, -6.247, -6.245, -6.24, -6.22, -6.2, -6.1] + 
+        [-6, -5.9, -5.8, -5.6, -4.8, -4.0, -3.2, -2.4, -1.6, -0.8,  -0.1]
+    ) * 1e-4
+    qset = plot_ax.contour(x + a, y, psi, levels=lvls, linewidths=0.5, colors="black", linestyles="solid")
+    streamlines.add_arrowheads(qset, x[:, 0], y[0, :], np.stack((qx, qy), axis=-1), 1)
+    temp_fig.savefig("temperature.png", dpi=600)
+
+    return qset
+
+    # psi_fig, (cbar_ax, plot_ax) = tunnel_fig_template()
+    # psi_min, psi_max = (0.99e-16, 1.01e-16)
+    # lvls = np.concatenate((
+    #     np.linspace(0, 1e-5, 500, endpoint=False),
+    #     np.linspace(0, 1e-3, 101)[1:]
+    # ))
+    # density_plot(plot_ax, dims, data, cbar_ax, cmap=cmaps["viridis"], norm=colors.Normalize(0, 1e-4))
+    # psi_fig.savefig("psi.png")
 
 
 if __name__ == "__main__":
-    main()
+    import cProfile
+    import pstats
+    
+    with cProfile.Profile() as pr:
+        main("Results/")
+
+    stats = pstats.Stats(pr)
+    stats.dump_stats(filename="temperature.prof")

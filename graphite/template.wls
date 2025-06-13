@@ -9,7 +9,7 @@ dims={0.5, 1.25, 6, 0.01};
 viscBound=0.01;
 bLength = viscBound/5;
 {a,b,R,d}=dims;
-eLength = R/5;
+eLength = R/20;
 
 {\[Delta]T,\[Delta]V,suffix}={!dT,!dV,!suffix};
 
@@ -118,6 +118,46 @@ JTot[x_,y_]=JT[x,y] + JV[x,y] + JEl[x,y];
 JTDiff[x_,y_]=-(#\[Sigma] . Grad[V0Diff[x,y],{x,y}])*10^-6&@ DiffParameters;(*A/(\[Mu]m)^2*) 
 JVDiff[x_,y_]=-((#\[Sigma] . #Seebeck) . Grad[T0Diff[x,y],{x,y}])*10^-6&@ DiffParameters;(*A/(\[Mu]m)^2*) 
 JDiff[x_,y_]=JTDiff[x,y] + JVDiff[x,y];
+
+Print["Plotting..."];
+maxFluxBound = 0.002;
+
+new = {{"NipySpectral", "", {}}, {"Gradients"}, 1, {0, 1},
+   {RGBColor[0, 0, 0],
+    RGBColor[123/255, 29/255, 134/255], 
+    RGBColor[16/255, 34/255, 174/255],
+    RGBColor[0/255, 108/255, 211/255], 
+    RGBColor[0/255, 157/255, 172/255],
+    RGBColor[0/255, 151/255, 72/255], RGBColor[0/255, 190/255, 42/255],
+    RGBColor[0/255, 248/255, 55/255], 
+    RGBColor[239/255, 229/255, 55/255],
+    RGBColor[255/255, 119/255, 35/255], 
+    RGBColor[231/255, 25/255, 20/255]}, ""};
+AppendTo[DataPaclets`ColorDataDump`colorSchemes, new];
+AppendTo[DataPaclets`ColorDataDump`colorSchemeNames, new[[1, 1]]];
+
+TotHeatFlux = StreamDensityPlot[
+    {QTot[x, y], Norm[QTot[x, y]]},
+    {x, y} \[Element] emesh[dims, bLength, eLength],
+    StreamStyle -> White, StreamPoints -> Automatic, StreamScale -> Large,
+    ColorFunction -> (ColorData["NipySpectral"][Rescale[#, {0, maxFluxBound}]] &), ColorFunctionScaling -> False,
+    StreamColorFunction -> None, PerformanceGoal -> "Quality", ImageSize -> {250, 250},
+    AspectRatio -> 2 R/(2a + 2R - d), ImageSize -> {500, 300}, 
+    Frame -> True, FrameLabel -> {"x (\[Mu]m)", "y (\[Mu]m)"}, Axes -> True,
+    AxesOrigin -> {0, 0},
+    PlotRange -> {{-a, a + 2R - d}, {-R, R}},
+    LabelStyle -> Directive[12, Black, Plain],
+    FrameStyle -> Black
+];
+LegTotHeatFlux = Legended[
+    TotHeatFlux, 
+    BarLegend[
+        {"NipySpectral", {0., maxFluxBound}}, LegendLayout -> "Column", 
+        LabelStyle -> Directive[12, Black, Plain],
+        LegendLabel -> Placed["Heat flux (W/\!\(\*SuperscriptBox[\(\[Mu]m\), \(2\)]\))", Right]
+    ]
+];
+ExportPlot["~/QPlot.png", LegTotHeatFlux];
 
 Print["Exporting solutions..."];
 points = T0["Coordinates"][[1]]["Coordinates"];
