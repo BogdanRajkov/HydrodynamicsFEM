@@ -140,12 +140,12 @@ def solenoidal_streamlines():
     # psi_fig.savefig("psi.png")
 
 
-def add_arrowheads(contours: QuadContourSet, x, y, q, narrows: int, arrowlength: float = 0.1):
+def add_arrowheads(contours: QuadContourSet, x, y, q, arrowlength: float = 0.1):
     paths = contours.get_paths()
     ax = contours.axes
     
     # midpoints will serve as arrow positions
-    midpoints: ma.MaskedArray = ma.empty((len(paths)*narrows, 2))
+    midpoints: ma.MaskedArray = ma.empty((len(paths), 2))
     # orientation: ma.MaskedArray = ma.empty((len(paths)*narrows, 2))
     for it, path in enumerate(paths):
         vertices: np.ndarray[np.dtype[float]] = path.vertices  # type:ignore
@@ -189,7 +189,7 @@ def test():
     z = x**2 + y**2
     vec_field = np.stack((-y, x), axis=-1)
     qset = plt.contour(x, y, z, levels=np.linspace(0.5, 4, 8)**2)
-    add_arrowheads(qset, t, t, vec_field, 1)
+    add_arrowheads(qset, t, t, vec_field)
     plt.colorbar()
     plt.savefig("test.png", dpi=500)
     return qset
