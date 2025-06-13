@@ -383,11 +383,4 @@ def main(path):
 
 
 if __name__ == "__main__":
-    import cProfile
-    import pstats
-    
-    with cProfile.Profile() as pr:
-        main("Results/")
-
-    stats = pstats.Stats(pr)
-    stats.dump_stats(filename="temperature.prof")
+    main("Profile")
