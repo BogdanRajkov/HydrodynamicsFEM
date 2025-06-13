@@ -173,7 +173,7 @@ def add_arrowheads(contours: QuadContourSet, x, y, q, narrows: int):
         midpoints[:, 0], midpoints[:, 1], 
         q_int[:, 0], q_int[:, 1],
         pivot="mid",
-        # scale_units="inches", scale=72,
+        scale_units="inches", scale=72/5,
         color=colors, zorder=2,
         width=lw/72, units="inches"  # type:ignore
     )
