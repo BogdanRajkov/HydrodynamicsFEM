@@ -1,5 +1,5 @@
 import numpy as np
-from numpy import ma, ndarray
+from numpy import ma
 import matplotlib.pyplot as plt
 from matplotlib.contour import QuadContourSet
 import scipy
@@ -140,7 +140,7 @@ def solenoidal_streamlines():
     # psi_fig.savefig("psi.png")
 
 
-def add_arrowheads(contours: QuadContourSet, x, y, q, narrows: int):
+def add_arrowheads(contours: QuadContourSet, x, y, q, narrows: int, arrowlength: float = 0.1):
     paths = contours.get_paths()
     ax = contours.axes
     
@@ -169,13 +169,17 @@ def add_arrowheads(contours: QuadContourSet, x, y, q, narrows: int):
     colors = contours.colorizer.to_rgba(contours.cvalues)  # type:ignore
     lw: float = contours.get_linewidth()[0] # type:ignore
 
+    print(q_int)
+
+    unit = "inches"
+
     ax.quiver(
         midpoints[:, 0], midpoints[:, 1], 
         q_int[:, 0], q_int[:, 1],
-        pivot="mid",
-        scale_units="inches", scale=72/5,
-        color=colors, zorder=2,
-        width=lw/72, units="inches"  # type:ignore
+        color=colors, zorder=2, pivot="mid",
+        scale=1/arrowlength, scale_units=unit,
+        minlength=0.8, minshaft=0.9,
+        width=arrowlength/5, units=unit, headaxislength=5
     )
 
 
@@ -184,10 +188,10 @@ def test():
     x, y = np.meshgrid(t, t)
     z = x**2 + y**2
     vec_field = np.stack((-y, x), axis=-1)
-    qset = plt.contour(x, y, z)
+    qset = plt.contour(x, y, z, levels=np.linspace(0.5, 4, 8)**2)
     add_arrowheads(qset, t, t, vec_field, 1)
     plt.colorbar()
-    plt.savefig("test.png")
+    plt.savefig("test.png", dpi=500)
     return qset
 
 
