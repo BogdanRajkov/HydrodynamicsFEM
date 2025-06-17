@@ -119,7 +119,7 @@ JTDiff[x_,y_]=-(#\[Sigma] . Grad[V0Diff[x,y],{x,y}])*10^-6&@ DiffParameters;(*A/
 JVDiff[x_,y_]=-((#\[Sigma] . #Seebeck) . Grad[T0Diff[x,y],{x,y}])*10^-6&@ DiffParameters;(*A/(\[Mu]m)^2*) 
 JDiff[x_,y_]=JTDiff[x,y] + JVDiff[x,y];
 
-Print["Plotting..."];
+(*Print["Plotting..."];
 maxFluxBound = 0.002;
 
 new = {{"NipySpectral", "", {}}, {"Gradients"}, 1, {0, 1},
@@ -157,7 +157,7 @@ LegTotHeatFlux = Legended[
         LegendLabel -> Placed["Heat flux (W/\!\(\*SuperscriptBox[\(\[Mu]m\), \(2\)]\))", Right]
     ]
 ];
-ExportPlot["~/QPlot.png", LegTotHeatFlux];
+ExportPlot["~/QPlot.png", LegTotHeatFlux];*)
 
 Print["Exporting solutions..."];
 points = T0["Coordinates"][[1]]["Coordinates"];

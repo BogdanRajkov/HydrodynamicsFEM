@@ -27,11 +27,12 @@ nice -14 math -script template.wls >& out.log
 
 cd ..
 
-# path="/scratch/br414/MomContribFEM/graphite/dT-${dT}K-dV-${dV}mV/"
-# for name in Q J solutions; do python ../csv2npy.py "${path}${name}.csv"; done
+path="/scratch/br414/MomContribFEM/graphite/dT-${dT}K-dV-${dV}mV/"
+suffix="-sparse-linear.npy"
+for name in Q J solutions; do python ../csv2npy.py "${path}${name}.csv"; done
 
-# cp "${path}solutions.npy" "../graphiteResults/dT-${dT}K-dV-${dV}mV-ballLength-0.26um.npy"
-# cp "${path}Q.npy" "../graphiteResults/dT-${dT}K-dV-${dV}mV-ballLength-0.26um-Q.npy"
-# cp "${path}J.npy" "../graphiteResults/dT-${dT}K-dV-${dV}mV-ballLength-0.26um-J.npy"
+ln -s "${path}solutions${suffix}" "../Results/dT-${dT}K-dV-${dV}mV.npy"
+ln -s "${path}Q${suffix}" "../Results/Q-dT-${dT}K-dV-${dV}mV.npy"
+# cp "${path}J${suffix}" "../Results/J-dT-${dT}K-dV-${dV}mV.npy"
 
 done
