@@ -35,8 +35,23 @@ diskCentre[a_,R_,d_]:={a+R-d,0};
 (*Improve accuracy by adjusting these parameters*)
 (*Michele used R/40 and AccuracyGoal->8 for publication*)
 (*R/10 and AccuracyGoal->4 are fine for quick calculations*)
-bmesh[{a_,b_,R_,d_},bLength_]:=BoundaryDiscretizeRegion[\[CapitalOmega][{a,b,R,d}],MaxCellMeasure->{"Length"->bLength},PrecisionGoal->4];
-emesh[{a_,b_,R_,d_},bLength_,eLength_]:=ToElementMesh[bmesh[{a,b,R,d},bLength],MaxCellMeasure->{"Length"->eLength},AccuracyGoal->6,MeshQualityGoal->1];
+bmesh[{a_,b_,R_,d_},bLength_]:=BoundaryDiscretizeRegion[\[CapitalOmega][{a,b,R,d}],MaxCellMeasure->{"Length"->bLength},PrecisionGoal->4, Method -> "Continuation"];
+emesh[{a_, b_, R_, d_}, viscBound_, bLength_, eLength_] := 
+  ToElementMesh[bmesh[{a, b, R, d}, bLength], 
+   MaxCellMeasure -> {"Length" -> eLength}, AccuracyGoal -> 6, 
+   MeshQualityGoal -> 1,
+   MeshRefinementFunction ->
+    Function[{vertices, area},
+     Block[{x, y, op}, {x, y} = Mean[vertices]; 
+      op = Sqrt[R^2 - (R - d)^2];
+      area > Max[
+        (bLength/20)^2,
+        If[Sqrt[(x - a)^2 + (Abs[y] - op)^2] < 10 viscBound, 
+         Sqrt[(x - a)^2 + (Abs[y] - op)^2]*bLength/20, 1]
+        ]
+      ]
+     ]
+   ];
 (*emesh[a_,b_,R_,d_]:=ToElementMesh[\[CapitalOmega][{a,b,R,d}],"MaxCellMeasure"->{"Length"->R/25.0},AccuracyGoal->6,MeshQualityGoal->1];*)
 
 ClearAll[slipFactor,totalBoundary,setSlipFactor];

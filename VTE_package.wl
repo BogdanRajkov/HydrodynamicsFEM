@@ -207,7 +207,7 @@ InterpolationOrderHelper[vars_] :=
             vars
         ] // Flatten;
 
-BifluidSolve[vars_, bcs_, params_, reg_, sf_] := (
+BifluidSolve[vars_, bcs_, params_, reg_, sf_, goal_] := (
    NDSolveValue[
     {
      {
@@ -224,8 +224,9 @@ BifluidSolve[vars_, bcs_, params_, reg_, sf_] := (
       "InterpolationOrder" -> InterpolationOrderHelper[vars],
       "IntegrationOrder" -> 5
       },
-    AccuracyGoal -> 5,
-    PrecisionGoal -> 5
+    AccuracyGoal -> goal,
+    PrecisionGoal -> goal
+    (*,WorkingPrecision -> 2goal*)
     ]
    );
 

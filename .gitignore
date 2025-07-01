@@ -4,9 +4,12 @@ __pycache__
 scratch
 figs
 *png
+*pdf
 dT-*-dV-*
 dV-*
 R-*-f-*
 parameter_sweep/first_run
 parameter_sweep/mesh-check
 .vscode*
+*nohup*
+*out*

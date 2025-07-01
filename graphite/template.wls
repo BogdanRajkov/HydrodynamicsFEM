@@ -7,18 +7,21 @@
 name = "graphite";
 dims={0.5, 1.25, 6, 0.01};
 viscBound=0.01;
-bLength = viscBound/5;
+bLength = viscBound/10;
 {a,b,R,d}=dims;
 eLength = R/20;
+goal = 7;
 
 {\[Delta]T,\[Delta]V,suffix}={!dT,!dV,!suffix};
 
 dir = DirectoryName @ $InputFileName;
-libDirectory = "~/MomentumContributionFEM/";
+libDirectory = "~/HydrodynamicsFEM/";
 dataDirectory = "../../parameters/" <> name <> "/";
-resultsDirectory = ("/scratch/br414/MomContribFEM/" <> name <> "/" <>
+resultsDirectory = ("~/FEMdata/" <> name <> "/" <>
     "dT-" <> ToString[\[Delta]T] <> "K-dV-" <> ToString[\[Delta]V] <>  "mV/");
 Print["Directory: " <> dir];
+currTime =  TimeObject[Now];
+Print["Current time:", currTime];
 
 \[Delta]V = \[Delta]V / 1000;
 
@@ -42,12 +45,13 @@ ClearAll[Qdelta,QEl,QPh,QTot,Jdelta,JD,JTot];
 (* ::Input::Initialization:: *)
 DiffData = Import[dataDirectory <> "effective_coefficients.csv", "Dataset", HeaderLines -> {0, 1}];
 DiffParameters = Composition[AddAlpha, ImportCSV][DiffData];
-AssociateTo[DiffParameters, "NoMarkers" -> Max[NDSolve`FEM`ElementMarkers[emesh[dims, bLength, eLength]["BoundaryElements"]]]];
+mesh = emesh[dims, viscBound, bLength, eLength];
+AssociateTo[DiffParameters, "NoMarkers" -> Max[NDSolve`FEM`ElementMarkers[mesh["BoundaryElements"]]]];
 DiffParameters["Seebeck"] = {{1, 0}, {0, 1}}*(#\[Alpha][[1, 1]]/#\[Sigma][[1, 1]]/#Teq) &@ DiffParameters;
 
 Data = Import[dataDirectory <> "effective_coefficients.csv", "Dataset", HeaderLines -> {0, 1}];
 Parameters = Composition[AddAlpha, ImportCSV][Data];
-AssociateTo[Parameters, "NoMarkers" -> Max[NDSolve`FEM`ElementMarkers[emesh[dims, bLength, eLength]["BoundaryElements"]]]];
+AssociateTo[Parameters, "NoMarkers" -> Max[NDSolve`FEM`ElementMarkers[mesh["BoundaryElements"]]]];
 Parameters["Seebeck"] = {{1, 0}, {0, 1}}*(#\[Alpha][[1, 1]]/#\[Sigma][[1, 1]]/#Teq) &@ Parameters;
 AddSlipViscosity[Parameters, "\[Eta]es"];
 AddSlipViscosity[Parameters, "\[Eta]ed"];
@@ -57,8 +61,8 @@ Print[Parameters];
 
 Print["Import and ballistic corrections done."];
 
-(*Export[dir<>"mesh.png", emesh[dims, bLength, eLength]["Wireframe"]];
-Export[dir<>"boundary.png", emesh[dims, bLength, eLength]["Wireframe"["MeshElement"->"BoundaryElements","MeshElementMarkerStyle"->Black,"MeshElementStyle"->{Red,Blue,Green,Yellow}]]];*)
+(*Export[dir<>"mesh.png", mesh["Wireframe"]];
+Export[dir<>"boundary.png", mesh["Wireframe"["MeshElement"->"BoundaryElements","MeshElementMarkerStyle"->Black,"MeshElementStyle"->{Red,Blue,Green,Yellow}]]];*)
 
 (*Checking DDN parameters*)
 ClearAll[MomMatrix];
@@ -84,11 +88,14 @@ SetSlipFactor[dims,0.001,viscBound];
 
 (* ::Input::Initialization:: *)
 Print["Solving VTE."];
+Print["Since last time: ", TimeObject[Now]-currTime];
+currTime =  TimeObject[Now];
+Print["Current time:", currTime];
 Print[PhononMomentumConservation[T, V, U[Uex, Uey], U[Upx, Upy], SlipFactor]]
 bcs = (DirichletBCs[T, V, U[Uex, Uey], U[Upx, Upy], \[Delta]T, \[Delta]V])[Parameters]
 diffBcs = (DirichletBCs[T, V, \[Delta]T, \[Delta]V])[DiffParameters]
-solutionVTE = BifluidSolve[{T, V, U[Uex, Uey], U[Upx, Upy]}, bcs, Parameters, emesh[dims, bLength, eLength], SlipFactor];
-solutionDiffusive = BifluidSolve[{T, V}, diffBcs, DiffParameters, emesh[dims, bLength, eLength], SlipFactor];
+solutionVTE = BifluidSolve[{T, V, U[Uex, Uey], U[Upx, Upy]}, bcs, Parameters, mesh, SlipFactor, goal];
+solutionDiffusive = BifluidSolve[{T, V}, diffBcs, DiffParameters, mesh, SlipFactor, goal];
 
 
 (* ::Input::Initialization:: *)
@@ -96,6 +103,9 @@ Compact[T_, V_, Uex_, Uey_, Upx_, Upy_]:= {T,V,U[Uex,Uey],U[Upx,Upy]};
 {T0,V0,Uel0,Uph0}=Compact@@solutionVTE;
 {T0Diff, V0Diff}=solutionDiffusive;
 Print["VTE solved."];
+Print["Since last time: ", TimeObject[Now]-currTime];
+currTime =  TimeObject[Now];
+Print["Current time:", currTime];
 
 
 
@@ -119,7 +129,7 @@ JTDiff[x_,y_]=-(#\[Sigma] . Grad[V0Diff[x,y],{x,y}])*10^-6&@ DiffParameters;(*A/
 JVDiff[x_,y_]=-((#\[Sigma] . #Seebeck) . Grad[T0Diff[x,y],{x,y}])*10^-6&@ DiffParameters;(*A/(\[Mu]m)^2*) 
 JDiff[x_,y_]=JTDiff[x,y] + JVDiff[x,y];
 
-Print["Plotting..."];
+(*Print["Plotting..."];
 maxFluxBound = 0.002;
 
 new = {{"NipySpectral", "", {}}, {"Gradients"}, 1, {0, 1},
@@ -138,7 +148,7 @@ AppendTo[DataPaclets`ColorDataDump`colorSchemeNames, new[[1, 1]]];
 
 TotHeatFlux = StreamDensityPlot[
     {QTot[x, y], Norm[QTot[x, y]]},
-    {x, y} \[Element] emesh[dims, bLength, eLength],
+    {x, y} \[Element] mesh,
     StreamStyle -> White, StreamPoints -> Automatic, StreamScale -> Large,
     ColorFunction -> (ColorData["NipySpectral"][Rescale[#, {0, maxFluxBound}]] &), ColorFunctionScaling -> False,
     StreamColorFunction -> None, PerformanceGoal -> "Quality", ImageSize -> {250, 250},
@@ -157,14 +167,36 @@ LegTotHeatFlux = Legended[
         LegendLabel -> Placed["Heat flux (W/\!\(\*SuperscriptBox[\(\[Mu]m\), \(2\)]\))", Right]
     ]
 ];
-ExportPlot["~/QPlot.png", LegTotHeatFlux];
+ExportPlot["~/QPlot.png", LegTotHeatFlux];*)
 
 Print["Exporting solutions..."];
+Print["Since last time: ", TimeObject[Now]-currTime];
+currTime =  TimeObject[Now];
+Print["Current time:", currTime];
 points = T0["Coordinates"][[1]]["Coordinates"];
-exportData = {#[[1]], #[[2]], T0@@#, V0@@#, (Uel0@@#)[[1]], (Uel0@@#)[[2]], (Uph0@@#)[[1]], (Uph0@@#)[[2]]}& /@ points;
+{x, y} = Transpose[points];
+Print["Scalar fields..."];
+exportData = Transpose[{x, y, T0["ValuesOnGrid"], solutionVTE[[2]]["ValuesOnGrid"], solutionVTE[[3]]["ValuesOnGrid"], solutionVTE[[4]]["ValuesOnGrid"], solutionVTE[[5]]["ValuesOnGrid"], solutionVTE[[6]]["ValuesOnGrid"]}];
+Print["Since last time: ", TimeObject[Now]-currTime];
+currTime =  TimeObject[Now];
+Print["Current time:", currTime];
+(*exportData = {#[[1]], #[[2]], T0@@#, V0@@#, (Uel0@@#)[[1]], (Uel0@@#)[[2]], (Uph0@@#)[[1]], (Uph0@@#)[[2]]}& /@ points;*)
+Print["Vector fields..."]
+Print["Since last time: ", TimeObject[Now]-currTime];
+currTime =  TimeObject[Now];
+Print["Current time:", currTime];
 QData = Flatten /@ ({#, QT@@#, QV@@#, QEl@@#, QPh@@#, QTot@@#, QTDiff@@#, QVDiff@@#, QDiff@@#}& /@ points);
-JData = Flatten /@ ({#, JT@@#, JV@@#, JEl@@#, JTot@@#, JTDiff@@#, JVDiff@@#, JDiff@@#}& /@ points);
+(*JData = Flatten /@ ({#, JT@@#, JV@@#, JEl@@#, JTot@@#, JTDiff@@#, JVDiff@@#, JDiff@@#}& /@ points);*)
+(*QData = Flatten /@ ({#, QTot@@#}& /@ points);*)
+JData = Flatten /@ ({#, JTot@@#}& /@ points);
+Print["Writing to files..."]
+Print["Since last time: ", TimeObject[Now]-currTime];
+currTime =  TimeObject[Now];
+Print["Current time:", currTime];
 Export[resultsDirectory<>"solutions.csv",exportData,"TableHeadings"->{"x", "y", "T", "Veff", "u_ex", "u_ey", "u_px", "u_py"}];
-Export[resultsDirectory<>"Q.csv",QData,"TableHeadings"->{"x", "y", "QT", "QV", "QEl", "QPh", "QTot", "QTDiff", "QVDiff", "QDiff"}];
+Export[resultsDirectory<>"Q.csv",QData,"TableHeadings"->{"x", "y", "Qx", "Qy"}];
 Export[resultsDirectory<>"J.csv",JData,"TableHeadings"->{"x", "y", "JT", "JV", "JEl", "JTot", "JTDiff", "JVDiff", "JDiff"}];
 Print["Done."];
+Print["Since last time: ", TimeObject[Now]-currTime];
+currTime =  TimeObject[Now];
+Print["Current time:", currTime];

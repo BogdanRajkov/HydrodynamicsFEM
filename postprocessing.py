@@ -1,14 +1,17 @@
 import csv
 import numpy as np
+import matplotlib as mpl
 import matplotlib.pyplot as plt
-from matplotlib import tri, axes, cm, colors, ticker, figure
-from matplotlib import colormaps as cmaps # type: ignore
+from matplotlib import axes, cm, colors, ticker, figure
 from matplotlib import font_manager
+from typing import Any
 
 from scipy.interpolate import NearestNDInterpolator
-# from scipy.ndimage import gaussian_filter
+from scipy.signal import savgol_filter
 
 import streamlines
+
+cmaps = mpl.colormaps
 
 def in_rect(xs, ys, p1, p2, eps=0.):
     return (p1[0]-eps <= xs) & (xs <= p2[0]+eps) & (p1[1]-eps <= ys) & (ys <= p2[1]+eps)
@@ -19,17 +22,14 @@ def in_circle(xs, ys, origin, R, eps=0.):
     return (xs-x0)**2 + (ys-y0)**2 <= (R+eps)**2
 
 
-def get_mask(tri, dims, xs, ys, eps=0.):
+def get_mask(dims, x, y, eps=0.):
     a, b, R, d = dims
-
-    tunnel = in_rect(xs, ys, (-a, -b), (a, b), eps)
-    tunnel_mask = np.all(tunnel[tri.triangles], axis=-1)
-    
-    chamber = in_circle(xs, ys, (a+R-d, 0), R, eps)
-    chamber_mask = np.all(chamber[tri.triangles], axis=-1)
-
-    # return main_channel | upper_channel | bottom_channel
-    return np.logical_not(tunnel_mask | chamber_mask)
+    opening = np.sqrt(R**2 - (R-d)**2)
+    return ~(
+        in_rect(x, y, (-a, -b), (a, b), 0) | 
+        in_circle(x, y, (a+R-d, 0), R, eps) | 
+        in_rect(x, y, (a-d, -opening), (a-2*eps, opening))
+    )
 
 
 def get_dims(path=""):
@@ -45,6 +45,20 @@ def get_dims(path=""):
     return a, b, R, d
 
 
+def load_data(path, dims, indices: Any=slice(None), eps=-2e-3):
+    data = np.moveaxis(np.load(path), -1, 0)
+    nvar = data.shape[0] - 2
+    x, y = data[:2]
+    mask_2d = get_mask(dims, x, y, eps)
+    print("mask:", np.count_nonzero(mask_2d))
+    mask_3d = np.concatenate((
+        np.zeros((2,) + x.shape, dtype=bool),
+        np.tile(mask_2d, reps=(nvar, 1, 1))
+    ))
+    masked_data = np.ma.masked_array(data, mask_3d)
+    return masked_data[indices]
+
+
 def norm(min, max):
     def _forward(x):
         return np.arctan(x)+np.pi/2
@@ -53,7 +67,11 @@ def norm(min, max):
         return np.tan(x-np.pi/2)
 
     return colors.FuncNorm((_forward, _inverse), vmin=min,vmax=max) # type: ignore
-    
+
+
+def name(dT, dV):
+    return f"dT-{dT}K-dV-{dV}mV"
+
 
 def print_statistics(var_name: str, delta: float, dims, data) -> dict[str, float]:
     out: dict[str, float] = {}
@@ -90,33 +108,7 @@ def print_statistics(var_name: str, delta: float, dims, data) -> dict[str, float
     return out
 
 
-def stream_density_plot(dims, data, ax: axes.Axes, cmap, norm):
-    x, y, u, v = data.T
-    z = np.sqrt(u**2 + v**2)
-    triangulation = tri.Triangulation(x,y)
-    mask = get_mask(triangulation, dims, x, y)
-    triangulation.set_mask(mask)
-
-    ln, wd, (l1, w1, alpha), (l2, w2, beta) = dims
-    xs = np.linspace(-l1 * np.cos(alpha), ln, 100)
-    ys = np.linspace((w2-wd/2) - l2*np.sin(beta) - w2*np.cos(beta), (wd/2-w1) + l1*np.sin(alpha) + w1*np.cos(alpha), 100)
-    xx, yy = np.meshgrid(xs, ys)
-    points = np.stack((x, y), axis=1)
-    u_int = NearestNDInterpolator(points, u)(xx, yy)
-    v_int = NearestNDInterpolator(points, v)(xx, yy)
-    no_streamlines = 10
-    start_points = np.stack((np.ones(no_streamlines), np.linspace(-wd/2, +wd/2, no_streamlines)), axis=-1)[1:-1]
-    sp = ax.streamplot(xs, ys, u_int, v_int, 
-        density=10, color="white", linewidth=0.7, arrowsize=0, start_points=start_points, broken_streamlines=False)
-    streamlines.streamQuiver(ax, sp, n=3, zorder=3, color="white", scale=40)
-
-    ax.tricontourf(triangulation, z, levels=100, cmap=cmap, norm=norm)
-    ax.set_aspect('equal')
-    ax.set_ylim(-3, 3)
-    ax.set_xlim(-6, 4)
-
-
-def density_plot(plot_ax, dims, data, cbar_ax=None, **kwargs):
+def density_plot(plot_ax: axes.Axes, dims, data, cbar_ax=None, **kwargs):
     for ax in (plot_ax, ):
         for axis in ax.xaxis, ax.yaxis:
             axis.set_minor_locator(ticker.AutoMinorLocator(2))
@@ -126,7 +118,8 @@ def density_plot(plot_ax, dims, data, cbar_ax=None, **kwargs):
     if "levels" not in kwargs.keys():
         kwargs["levels"] = 999
 
-    contours = plot_ax.contourf(x + dims[0], y, z, **kwargs)
+    contours = plot_ax.contourf(x + dims[0], y, z, zorder=-2, **kwargs)
+    plot_ax.set_rasterization_zorder(-1)
     plot_ax.set_aspect('equal')
 
     if cbar_ax is not None:
@@ -134,38 +127,43 @@ def density_plot(plot_ax, dims, data, cbar_ax=None, **kwargs):
             plt.colorbar(cm.ScalarMappable(kwargs["norm"], kwargs["cmap"]), cax=cbar_ax)
         else:
             plt.colorbar(contours, cax=cbar_ax)
-    
+        cbar_ax.yaxis.set_ticks_position("left")
+
     plot_ax.set_xlabel("x [μm]")
     plot_ax.set_ylabel("y [μm]")
 
 
-def name(dT, dV):
-    return f"dT-{dT}K-dV-{dV}mV"
-
-
-def plot_temp(ax, dims, bcs, data, cbar_ax=None):
+def plot_temp(ax, dims, bcs, data, cbar_ax=None, **kwargs):
     a = dims[0]
-    Teq, dT, _ = bcs
+    Teq, dT, dV = bcs   
     x, _, T = data
 
     # temp_norm = colors.Normalize(vmin=Teq-dT, vmax=Teq+dT, clip=False)
     # temp_cmap = cmaps['magma']
 
-    delta=5e-4
+    delta=1e-4
     prefact=10
 
     if dT == 0:
-        dT, delta = 0.025, 5e-4  # magic numbers, should make proportional to bcs
+        dT, delta = 0.025 * dV, 5e-4 * dV  # magic numbers, should make proportional to bcs
 
     avT = np.average(T[x > a])
-    cvals  = [Teq-dT,Teq-(dT/12.5)*5.,avT-prefact*delta,avT-delta,avT+delta,avT+prefact*delta,Teq+(dT/12.5)*5.,Teq+dT]
+    cvals  = [
+        Teq-dT,Teq-(dT/12.5)*5.,avT-prefact*delta,avT-delta,avT+delta, avT+prefact*delta,Teq+(dT/12.5)*5.,Teq+dT
+    ]
+    levels = np.concatenate((
+        np.linspace(cvals[0], cvals[2], num=100, endpoint=False),
+        np.linspace(cvals[2], cvals[5], num=800, endpoint=False), 
+        np.linspace(cvals[5], cvals[-1], num=100)
+    ))
+    print(cvals)
 
     color_list = ["midnightblue", "#1a61bf", "#006bcf", "#1ea5b4", "orange", "#e65727", "#ce1e41", "maroon"]
     temp_norm = norm(Teq-dT, Teq+dT)
     tuples = list(zip(map(temp_norm,cvals), color_list))
     temp_cmap = colors.LinearSegmentedColormap.from_list("my",tuples,N=10000)
 
-    density_plot(ax, dims, data, cmap=temp_cmap, norm=temp_norm, cbar_ax=cbar_ax)
+    density_plot(ax, dims, data, cmap=temp_cmap, norm=temp_norm, cbar_ax=cbar_ax, levels=levels, **kwargs)
 
 
 def plot_veff(ax, dims, bcs, data, cbar_ax=None):
@@ -208,27 +206,23 @@ def plot_all(dims, bcs):
     (Teq, dT, dV) = bcs
     
     # load the dataset
-    vte_all = np.load("Results/" + name(dT, dV) + ".npy")
-    nx, ny, nv = vte_all.shape
-    vte_all = vte_all.reshape(nx*ny, nv).T
+    vte_all = load_data("Results/" + name(dT, dV) + ".npy", dims)
 
-    x, y = vte_all[(0, 1), :]    
-    vte_temp = vte_all[(0, 1, 2), :]    
-    vte_veff = vte_all[(0, 1, 3), :]
+    x, y = vte_all[(0, 1),]
 
     print("Plotting temperature...")
     temp_fig, (cbar_ax, plot_ax) = tunnel_fig_template()
-    plot_temp(plot_ax, dims, bcs, vte_temp, cbar_ax)
+    plot_temp(plot_ax, dims, bcs, vte_all[(0, 1, 2),], cbar_ax)
     temp_fig.savefig("temperature.png")
 
     print("Plotting effective potential...")
     veff_fig, (cbar_ax, plot_ax) = tunnel_fig_template()
-    plot_veff(plot_ax, dims, bcs, vte_veff, cbar_ax)
+    plot_veff(plot_ax, dims, bcs, vte_all[(0, 1, 2),], cbar_ax)
     veff_fig.savefig("effective_potential.png")
 
-    ue = np.sqrt(vte_all[4]**2 + vte_all[5]**2)
+    ue = np.linalg.norm(vte_all[(4, 5),], axis=0)
     vte_ue = x, y, ue
-    up = np.sqrt(vte_all[6]**2 + vte_all[7]**2)
+    up = np.linalg.norm(vte_all[(6, 7),], axis=0)
     vte_up = x, y, up
     print("Max ue: ", np.max(ue))
     print("Max up: ", np.max(up))
@@ -301,11 +295,11 @@ def voltage_control_figure(path, dims, Teq, dT, dVs):
     left_bcs  = (Teq, dT, dVs[0])
     right_bcs = (Teq, dT, dVs[-1])
 
-    datas = [np.load(path + name(dT, dV) + ".npy").T for dV in dVs]
-    left_temp = datas[0][(0, 1, 2), :]
-    right_temp = datas[-1][(0, 1, 2), :]
-    left_veff = datas[0][(0, 1, 3), :]
-    right_veff = datas[-1][(0, 1, 3), :]
+    datas = [load_data(path + name(dT, dV) + ".npy", dims) for dV in dVs]
+    left_temp = datas[0][(0, 1, 2),]
+    right_temp = datas[-1][(0, 1, 2),]
+    left_veff = datas[0][(0, 1, 3),]
+    right_veff = datas[-1][(0, 1, 3),]
 
     plot_temp(left_heat_ax,  dims, left_bcs,  left_temp, cbar_heat)
     plot_temp(right_heat_ax, dims, right_bcs, right_temp)
@@ -327,60 +321,93 @@ def voltage_control_figure(path, dims, Teq, dT, dVs):
     fig.savefig("inversion.png")
 
 
-def main(path):
-    plt.style.use("michele.mplstyle")
-    font_manager.fontManager.addfont("Helvetica.ttf")
-
-    dims = (0.5, 1.25, 6, 0.01)
-    a, b, R, d = dims
-    Teq, dT = 70, 0.025
-    dVs = (-6, -3, 0, 3, 6)
+def heat_flux_profile_vs_voltage(path, dims, dT, dVs):
+    fig, ax = plt.subplots(1, 1)
     
-    # voltage_control_figure("graphiteMay25Results/", dims, Teq, dT, dVs)
-    # for dV in dVs:
-    #     plot_all(dims, (Teq, dT, dV))
-    dV = dVs[0]
-    bcs = (Teq, dT, dV)
+    for dV in dVs:
+        x, qy = load_data(path + "Q-" + name(dT, dV) + ".npy", dims, indices=((0, 11),))
+        ax.plot(x[200:, 600], qy[200:, 600], label=f"{dV} mV")
 
-    vte_temp = np.load(f"{path}{name(dT, dV)}.npy")[:, :, (0, 1, 2)]
-    x, y, T = vte_temp.transpose((2, 0, 1))
-    eps = -2e-3
-    mask = in_rect(x, y, (-a, -b), (a, b), eps) | in_circle(x, y, (a+R-d, 0), R, eps)
-    T = np.ma.masked_array(T, ~mask)
+    ax.legend()
+    ax.hlines(0, 0, 15, color="k", zorder=0)
+    ax.set_xlim(2, 12.5)
+    ax.set_ylim(top=1e-6)
+    fig.savefig("q.png")
+
+
+def debug_integration(path, dims, bcs):
+    _, dT, dV = bcs
+    variables = load_data(f"{path}{name(dT, dV)}.npy", dims)
+    x, y, qx, qy = load_data(f"{path}Q-{name(dT,dV)}.npy", dims, indices=((0, 1, 10, 11),))
+    qx, qy = streamlines.tunnel_chamber_symmetrize(qx, qy)
+
+    # xo = get_x_opening(x, dims)
     
-    q_all = np.load(f"{path}Q-{name(dT,dV)}.npy")
-    q_tot = q_all[:, :, (0, 1, 10, 11)]  # x, y, Qx, Qy
-    qx, qy = q_tot[..., 2], q_tot[..., 3]
+    # qx[...], qy[...] = 0, 0
+    # qy[:xo, :] = 1
+    x0, y0 = 200, 601
+    psi_new = streamlines.threepath_integrate(x, y, qx, qy, dims)
+    # plt.plot(x[:, y0], psi_new[:, y0], label="three paths average")
+    # print("new:", len(psi_new.mask.nonzero()[0]))
+    # plt.plot(x[:, y0], psi_new[:, y0]-np.min(psi_new[:,y0]), label="new")
+    # plt.plot(y[x0, :], psi_new[x0, :], label="three paths average")
+    psi_old = streamlines.trapezoid_integrate(x, y, qx, qy, dims)
+    # plt.plot(x[:, y0], psi_old[:, y0], label="trapezoid")
+    # print("old:", len(psi_old.mask.nonzero()[0]))
+    # plt.plot(x[:, y0], psi_old[:, y0]-np.min(psi_old[:,y0]), label="old")
+    # plt.plot(y[x0, :], psi_old[x0, :], label="trapezoid")
+    # plt.ylabel("psi")
+    plt.ylabel("q")
+    plt.xlabel("x [mum]")
+    # plt.legend()
+
+
+    # plt.plot(y[x0, :], qx[x0, :])
+    # psi_x, psi_y = np.gradient(psi_old, 0.01)
+    # plt.plot(y[x0, :], -psi_x[x0, :])
+
+    # plt.plot(x[:, y0], qy[:, y0])
+    # plt.plot(x[:, y0], streamlines.rolling_average(variables[3], 10)[:, y0])
+    # plt.plot(x[:, y0], savgol_filter(variables[3], 71, 1)[:, y0], c="k")
+    plt.plot(x[:, y0], variables[3, :, y0], c="r", zorder=5)
+    # plt.plot(x[:, y0], np.gradient(streamlines.rolling_average(variables[3], 10), 0.01)[0][:, y0])
+    # plt.plot(x[:, y0], streamlines.rolling_average(np.gradient(variables[3], 0.01)[0], 10)[:, y0])
+    psi_x, psi_y = np.gradient(psi_old, 0.01)
+    # plt.plot(x[:, y0], psi_y[:, y0])
+    # plt.plot(x[:, y0], streamlines.calculate_q(variables)[0, :, y0])
+
+    # print(f"{np.max(np.abs(psi_new[x0, :]-psi_old[x0, :]))=}")
+    # print(f"{np.max(np.abs(psi_new[:, y0]-psi_old[:, y0]))=}")
+    plt.savefig("psi.png", dpi=600)
+
+
+def main(path, dims, bcs):
+    a = dims[0]
+    _, dT, dV = bcs
+
+    x, y, T = load_data(f"{path}{name(dT, dV)}.npy", dims, indices=((0, 1, 2),))
+    print("T:", np.count_nonzero(np.isnan(np.ma.compressed(T))))
+    # full_data = load_data(f"{path}{name(dT, dV)}.npy", dims)
+    # full_data[2:] = streamlines.rolling_average(full_data[2:], 10)
+    # qx, qy = streamlines.calculate_q(full_data)
+    # qy = np.ma.masked_invalid(qy)
 
     temp_fig, (cbar_ax, plot_ax) = tunnel_fig_template()
     plot_temp(plot_ax, dims, bcs, (x, y, T), cbar_ax)
 
-    psi = np.zeros_like(x)
-    dx, dy = x[1, 0] - x[0, 0], y[0, 1] - y[0, 0]
-    qx, qy = np.nan_to_num(qx), np.nan_to_num(qy)
-    tmp = np.cumsum(qx, axis=1) * dy
-    psi = tmp - tmp[:, 600:601] - np.cumsum(qy[:, 600:601], axis=0) * dx
-    psi = np.ma.masked_array(psi, ~mask)
+    data = load_data(f"{path}Q-{name(dT,dV)}.npy", dims, indices=((0, 1, 10, 11),))
+    assert data.shape[0] == 4
 
-    lvls = np.array(
-        [-6.2495, -6.247, -6.245, -6.24, -6.22, -6.2, -6.1] + 
-        [-6, -5.9, -5.8, -5.6, -4.8, -4.0, -3.2, -2.4, -1.6, -0.8,  -0.1]
-    ) * 1e-4
-    qset = plot_ax.contour(x + a, y, psi, levels=lvls, linewidths=0.5, colors="black", linestyles="solid")
-    streamlines.add_arrowheads(qset, x[:, 0], y[0, :], np.stack((qx, qy), axis=-1), 1)
-    temp_fig.savefig("temperature.png", dpi=600)
-
-    return qset
-
-    # psi_fig, (cbar_ax, plot_ax) = tunnel_fig_template()
-    # psi_min, psi_max = (0.99e-16, 1.01e-16)
-    # lvls = np.concatenate((
-    #     np.linspace(0, 1e-5, 500, endpoint=False),
-    #     np.linspace(0, 1e-3, 101)[1:]
-    # ))
-    # density_plot(plot_ax, dims, data, cbar_ax, cmap=cmaps["viridis"], norm=colors.Normalize(0, 1e-4))
-    # psi_fig.savefig("psi.png")
+    streamlines.solenoidal_streamplot(plot_ax, data, dims)
+    temp_fig.savefig("temperature.pdf")
 
 
 if __name__ == "__main__":
-    main("Results/")
+    plt.style.use("michele.mplstyle")
+    font_manager.fontManager.addfont("Helvetica.ttf")
+    # heat_flux_profile_vs_voltage("graphiteResults/", 0.025, (-1, 0))
+    _dims = (0.5, 1.25, 6, 0.01)
+    _bcs = (70, 0.025, 6)
+    # _bcs = (70, 0, 1)           
+    # debug_integration("graphiteResults/", _dims, _bcs)
+    main("graphiteResults/", _dims, _bcs)
