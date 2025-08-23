@@ -1,13 +1,11 @@
 #!/bin/bash
 
 export MATHEMATICA_USERBASE="~/.Mathematica"
-dT=0.025
+dT=#dT
+dV=#dV
 
 R=6
 f=1
-
-for dV in 6
-do
 
 dir="dT-$dT-K-dV-$dV-mV"
 if [ -d "$dir" ]; then echo "skipping $dir"; continue; fi
@@ -29,16 +27,22 @@ sed -i "/!suffix/s/!suffix/\"-temp\"/" diffusive.wls
 
 echo running dV $dV
 nice -14 math -script template.wls >& out.log
-nice -14 math -script diffusive.wls >& diffusive.log
+# nice -14 math -script diffusive.wls >& diffusive.log
 
 cd ..
 
+name="dT-${dT}K-dV-${dV}mV"
 path="/home/br414/FEMdata/graphite/dT-${dT}K-dV-${dV}mV/"
 pathDiff="/home/br414/FEMdata/graphiteDiffusive/dT-${dT}K-dV-${dV}mV/"
 suffix="-sparse-linear.npy"
 source ../.venv/bin/activate
-for name in Q J solutions; do python ../csv2npy.py "${path}${name}.csv" 2>&1 > "nohup.${name}" & done
-for name in Q J solutions; do python ../csv2npy.py "${pathDiff}${name}.csv" 2>&1 > "nohup.${name}" & done
+for file in Q J solutions; do python ../csv2npy.py "${path}${file}.csv" 2>&1 > "nohup.${file}" & done
+# for file in Q J solutions; do python ../csv2npy.py "${pathDiff}${file}.csv" 2>&1 > "nohup.${file}" & done
 deactivate
 
-done
+ln -sfn "${path}solutions${suffix}" "../graphiteResults/${name}.npy"
+ln -sfn "${path}Q${suffix}" "../graphiteResults/Q-${name}.npy"
+ln -sfn "${path}J${suffix}" "../graphiteResults/J-${name}.npy"
+# ln -sfn "${pathDiff}solutions${suffix}" "../graphiteResults/diff-${name}.npy"
+# ln -sfn "${pathDiff}Q${suffix}" "../graphiteResults/Qdiff-${name}.npy"
+# ln -sfn "${pathDiff}J${suffix}" "../graphiteResults/Jdiff-${name}.npy"

@@ -6,10 +6,10 @@
 
 name = "graphite";
 dims={0.5, 1.25, 6, 0.01};
-viscBound=0.01;
-bLength = viscBound/10;
+viscBound=0.005;
+bLength = viscBound/5;
 {a,b,R,d}=dims;
-eLength = R/30;
+eLength = R/50;
 goal = 10;
 
 {\[Delta]T,\[Delta]V,suffix}={!dT,!dV,!suffix};

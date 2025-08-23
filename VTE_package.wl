@@ -62,15 +62,18 @@ RemoveParameter[assoc_,name_]:=Set[assoc[name],assoc[name]/.x_?NumericQ->0];
 SetAttributes[RemoveParameter,HoldFirst];
 RemoveParameters[assoc_,names_]:=Map[RemoveParameter[assoc,#]&,names];
 SetAttributes[RemoveParameters,HoldFirst];
-GetViscosityComponents[\[Eta]_]:={\[Eta][[1,1,2,2]],\[Eta][[1,2,1,2]],\[Eta][[1,2,2,1]]};
+(*Note that we're return iijj, ijji, ijij, instead of iijj, ijij, ijji
+This is compensating for a bug in Phoebe*)
+GetViscosityComponents[\[Eta]_]:={\[Eta][[1,1,2,2]],\[Eta][[1,2,2,1]],\[Eta][[1,2,1,2]]};
 ViscosityFromComponents[{iijj_,ijij_,ijji_}]:=
 {{{{#1+#2+#3,0},{0,#1}},{{0,#2},{#3,0}}},{{{0,#3},{#2,0}},{{#1,0},{0,#1+#2+#3}}}}&@@{iijj,ijij,ijji};
 AddSlipViscosity[assoc_,lbl_]:=
 (
     {a, b, c} = GetViscosityComponents[assoc[lbl]];
     {k, m, xi} = {a + (b+c)/2, (b+c)/2, (b-c)/2};
-    AssociateTo[assoc,lbl<>"NoSlip"->ViscosityFromComponents[{k, xi, -xi}]];
-    AssociateTo[assoc,lbl<>"Slip"->ViscosityFromComponents[{-m, m, m}]];
+    Print[lbl, " ", k, " ", m, " ", xi];
+    AssociateTo[assoc,lbl<>"NoSlip"->ViscosityFromComponents[{k, 0, 0}]];
+    AssociateTo[assoc,lbl<>"Slip"->ViscosityFromComponents[{-m, m+xi, m-xi}]];
     ClearAll[a,b,c,k,m,xi];
 )
 SetAttributes[AddSlipViscosity,HoldFirst];

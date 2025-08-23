@@ -1,5 +1,5 @@
-font.size : 12
-#font.family : "Helvetica"
+font.size : 10
+font.family : "Helvetica"
 #font.sans-serif : "Arial"
 
 # backend : agg
@@ -24,7 +24,7 @@ legend.columnspacing : 1.5
 #c_cyan_nature=np.array([30./255., 165./255., 180./255.,1.0])
 #c_black_nature=np.array([0./255., 0./255., 0./255.,1.0])
 
-axes.linewidth : 1
+axes.linewidth : 0.5
 axes.axisbelow : False
 axes.prop_cycle: cycler('color', [[172./255., 90./255., 22./255.,1.0], [206./255., 30./255., 65./255.,1.0], [96./255., 172./255., 63./255.,1.0], [48./255., 58./255., 143./255.,1.0], [245./255., 128./255., 32./255.,1.0], [30./255., 165./255., 180./255.,1.0], [0./255., 0./255., 0./255.,1.0]])
 
@@ -35,21 +35,23 @@ ytick.direction : "in"
 # xtick.minor.ndivs : 2
 # ytick.minor.ndivs : 2
 
-xtick.major.width : 1
-ytick.major.width : 1
-xtick.minor.width : 1
-ytick.minor.width : 1
+xtick.major.width : 0.5
+ytick.major.width : 0.5
+xtick.minor.width : 0.5
+ytick.minor.width : 0.5
 
 ytick.right : True
 xtick.top : True
 
-xtick.major.size : 6
-ytick.major.size : 6
-xtick.minor.size : 3
-ytick.minor.size : 3
+xtick.major.size : 3
+ytick.major.size : 3
+xtick.minor.size : 1.5
+ytick.minor.size : 1.5
 
-xtick.major.pad : 7
-ytick.major.pad : 7
+xtick.major.pad : 3
+ytick.major.pad : 3
+
+axes.labelpad : 3
 
 lines.markeredgewidth : 2
 lines.marker : ""

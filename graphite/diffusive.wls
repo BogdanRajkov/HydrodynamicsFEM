@@ -83,7 +83,7 @@ Print["Exporting solutions..."];
 Print["Since last time: ", TimeObject[Now]-currTime];
 currTime =  TimeObject[Now];
 Print["Current time:", currTime];
-points = T0["Coordinates"][[1]]["Coordinates"];
+points = T0Diff["Coordinates"][[1]]["Coordinates"];
 {x, y} = Transpose[points];
 Print["Scalar fields..."];
 exportData = Transpose[{x, y, T0Diff["ValuesOnGrid"], V0Diff["ValuesOnGrid"]}];

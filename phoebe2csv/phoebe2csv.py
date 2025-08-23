@@ -215,7 +215,7 @@ def bifluid_coefficients(
         rank=2, dimension=no_dim, unit="s^{-1}"
     )
     transport_coefficients["dragMomentumDissipationRate"].load_from_jsonDict(
-        phoebe["realSpace"], "dragDuEl", "DuUnit", "fs^{-1}", 1e15
+        phoebe["realSpace"], "crossDuEl", "DuUnit", "fs^{-1}", 1e15
     )
 
     transport_coefficients["phononSpecificMomentum"] = Tensor(1, no_dim, unit="kg/m/(mum)^2")

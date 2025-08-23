@@ -2,7 +2,6 @@ from typing import Any, Generic, Literal, Optional, TypeVar
 
 import numpy as np
 # from ase.io import read
-from nptyping import Float, NDArray
 from numpy import newaxis as new
 from numpy.linalg import norm
 from scipy.constants import e
@@ -26,7 +25,7 @@ class Tensor(Generic[Rank, Dimension]):
     rank: Rank
     dimension: Optional[Dimension]
     name: str
-    components: NDArray[Any, Float]
+    components: np.ndarray[Any, np.dtype[np.float64]]
 
     def __init__(
         self, rank: Rank, dimension: Optional[Dimension], unit: str, name: str = ""
@@ -151,7 +150,7 @@ class Tensor(Generic[Rank, Dimension]):
 
             min_comp = min(a, b, c)
 
-        elif self.rank != 0:
+        else:
             raise NotImplementedError
 
         error = np.max(abs(self.components - new_components))
@@ -170,7 +169,7 @@ class Tensor(Generic[Rank, Dimension]):
         return out_tensor
 
     @classmethod
-    def _num_to_str(cls, input: NDArray | float, fmt, precision=5) -> str:
+    def _num_to_str(cls, input: np.ndarray | float, fmt, precision=5) -> str:
         # TODO: add an actual precision option            
 
         exp_form = f"{float(input):.{precision}e}"
@@ -183,7 +182,7 @@ class Tensor(Generic[Rank, Dimension]):
         raise NotImplementedError("The output format must be either 'Mathematica' or 'OpenFOAM'!")
 
     @classmethod
-    def _components_to_str(cls, components: NDArray, fmt) -> str:
+    def _components_to_str(cls, components: np.ndarray, fmt) -> str:
         if fmt == "Mathematica":
             open_brace, close_brace, delimiter = "{", "}", ", "
         elif fmt == "OpenFOAM":
@@ -198,7 +197,7 @@ class Tensor(Generic[Rank, Dimension]):
         # OpenFOAM has a stupid input format
         # see https://www.openfoam.com/documentation/guides/latest/doc/openfoam-guide-input-types.html
         if fmt == "OpenFOAM":
-            components = components.flatten()
+            components = components.flatten()  # type:ignore
 
         # string of a multidimensional array = 
         # concatenation of strings of all lower-dimensional entries
@@ -301,7 +300,7 @@ def parse_bandstructure_data(phoebe_data: jsonDict) -> jsonDict:
 
 # compute ballistic contributions to transport coefficients
 def calculate_specific_ballistic_contributions(
-    bandstructure_data: parsedDict, T: float, mu: float, no_dim: Dimension = 3
+    bandstructure_data: parsedDict, T: float, mu: float, no_dim: Dimension = 3  # type: ignore
 ) -> dict[str, Tensor]:
 
     particleType, V, energies, velocities, wavevectors = (
@@ -309,6 +308,7 @@ def calculate_specific_ballistic_contributions(
         for x in ("particleType", "unitCellVolume", "energies", "velocities", "wavevectors")
     )
     no_states, no_dim_in = velocities.shape
+    isElectron = particleType == "electron"
 
     prefix = "ballisticSpecific"
     prefix += "Electron" if particleType == "electron" else "Phonon"
@@ -322,7 +322,7 @@ def calculate_specific_ballistic_contributions(
     F.components = np.zeros((no_dim_in,) * 2)
     specMom = np.zeros(no_dim_in)
     tensors: list[Tensor] = [K, M, F]
-    if particleType == "electron":
+    if isElectron:
         R = Tensor(2, no_dim, "", "ballisticSpecificElectricalConductivity")
         R.components = np.zeros((no_dim_in,) * 2)
         A = Tensor(2, no_dim, "", "ballisticSpecificPeltierCoefficient")
@@ -354,14 +354,14 @@ def calculate_specific_ballistic_contributions(
         )
         specMom += q ** 2 * popFactor
         F.components += q[:, new] * q[new, :] * popFactor * velmod
-        if particleType == "electron":
-            R.components += popFactor * v[:, new] * v[new, :] / velmod
-            A.components += E * popFactor * v[:, new] * v[new, :] / velmod
-            sS.components += E * popFactor * v[:, new] * v[new, :] / velmod
+        if isElectron:
+            R.components += popFactor * v[:, new] * v[new, :] / velmod # type: ignore
+            A.components += E * popFactor * v[:, new] * v[new, :] / velmod # type: ignore
+            sS.components += E * popFactor * v[:, new] * v[new, :] / velmod # type: ignore
 
     # normalisation factors
     no_points = bandstructure_data["no_points"]
-    if particleType == "electron":
+    if isElectron:
         print("reminder that spin-degeneracy is assumed")
         no_points /= 2
     K.components /= V * kb * T**2 * no_points
@@ -369,10 +369,10 @@ def calculate_specific_ballistic_contributions(
     specMom *= hbar**2 / (kb * T) / V / no_points
     F.components *= hbar**2 / V / (kb * T) / no_points
     F.components /= np.sqrt(specMom[new, :] * specMom[:, new])
-    if particleType == "electron":
-        R.components *= e ** 2 / (kb*T) / V / no_points
-        A.components *= (e/(kb*T))**2 / V / no_points * T
-        sS.components *= (e/(kb*T))**2 / V / no_points
+    if isElectron:
+        R.components *= e ** 2 / (kb*T) / V / no_points # type: ignore
+        A.components *= (e/(kb*T))**2 / V / no_points * T # type: ignore
+        sS.components *= (e/(kb*T))**2 / V / no_points # type: ignore
 
     for it, t in enumerate(tensors):
         t.adjust_no_dimensions()

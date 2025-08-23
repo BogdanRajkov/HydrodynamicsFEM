@@ -45,9 +45,9 @@ emesh[{a_, b_, R_, d_}, viscBound_, bLength_, eLength_] :=
      Block[{x, y, op}, {x, y} = Mean[vertices]; 
       op = Sqrt[R^2 - (R - d)^2];
       area > Max[
-        (bLength/20)^2,
-        If[Sqrt[(x - a)^2 + (Abs[y] - op)^2] < 10 viscBound, 
-         Sqrt[(x - a)^2 + (Abs[y] - op)^2]*bLength/20, 1]
+        (bLength/5)^2,
+        If[Sqrt[(x - a)^2 + (Abs[y] - op)^2] < op/2, 
+         Sqrt[(x - a)^2 + (Abs[y] - op)^2]*bLength/5, 1]
         ]
       ]
      ]

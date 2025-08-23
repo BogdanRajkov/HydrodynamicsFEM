@@ -2,14 +2,12 @@ import numpy as np
 from numpy import ma
 import matplotlib.pyplot as plt
 from matplotlib.contour import QuadContourSet
+from matplotlib import axes
 import scipy
 import scipy.integrate
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
-
-def get_x_opening(x, dims):
-    return np.searchsorted(x[:, 0], dims[0], side="right")
-
+fieldType = ma.MaskedArray[tuple[int, int], np.dtype[np.float64]]
 
 def streamQuiver(ax,sp,*args,spacing=None,n=5,**kwargs):
     """ Plot arrows from streamplot data  
@@ -121,19 +119,26 @@ def streamQuiver(ax,sp,*args,spacing=None,n=5,**kwargs):
     return qv
 
 
-def rolling_average(z: np.ma.MaskedArray, n: int=1):
+def rolling_average(z: fieldType, n: int=4) -> fieldType:
     orig_mask = z.mask
-    z_padded = np.pad(z, ((0, 0),) * (z.ndim-2) + ((n, n+1),) * 2, mode="constant", constant_values=np.ma.masked)
-    out = np.ma.empty(z.shape + ((2*n+1)**2,))
-    out.mask = np.tile(z.mask, reps=((2*n+1)**2,))
+    assert ~np.any(np.isnan(z))
+    z_padded = np.pad(np.ma.filled(np.copy(z), np.nan), ((0, 0),) * (z.ndim-2) + ((n, n+1),) * 2, mode="constant", constant_values=np.nan)
+    # z_padded = np.ma.masked_where(np.isnan(z_padded), z_padded)
+    out = np.empty(z.shape + ((2*n+1)**2,))
+    # out = np.empty(z.shape)
+    # out.mask = np.tile(z.mask, reps=((2*n+1)**2,))
+    # for i in range(out.shape[0]):
+    #     for j in range(out.shape[1]):
+    #         out[i, j] = np.nanmean(z_padded[..., i:i+2*n+1])
     for i in range(-n, n+1):
         for j in range(-n, n+1):
             curr = (i+n)*(2*n+1)+(j+n)
             if i**2 + j**2 <= n**2:
                 out[..., curr] = z_padded[..., n+i:-n-1+i, n+j:-n-1+j]
             else:
-                out[..., curr] = np.ma.masked
-    return np.ma.masked_where(orig_mask, np.ma.mean(out, axis=-1))
+                out[..., curr] = np.nan
+    mean = np.nanmean(out, axis=-1)
+    return np.ma.masked_where(orig_mask, mean)
 
 
 def calculate_q(data):
@@ -162,7 +167,7 @@ def calculate_q(data):
     return (qt+qv+qe+qp)*1e-6
 
 
-def tunnel_chamber_symmetrize(qx, qy):
+def tunnel_chamber_symmetrize(qx: fieldType, qy: fieldType) -> tuple[fieldType, ...]:
     return (qx - qx[:, ::-1])/2, (qy + qy[:, ::-1])/2
 
 
@@ -297,22 +302,35 @@ def fix_contours(contours: QuadContourSet, dims):
         # print(np.split(path.codes, (path.codes == 1).nonzero()[0]))  # type:ignore
 
 
-def add_arrowheads(contours: QuadContourSet, x, y, q, arrowlength: float = 0.1):
+def add_arrowheads(contours: QuadContourSet, x, y, q, dims, arrowlength: float=0.1, angles: np.ndarray=np.array([0.]), **kwargs):
     paths = contours.get_paths()
     ax = contours.axes
     
-    # midpoints will serve as arrow positions
-    midpoints: ma.MaskedArray = ma.empty((len(paths), 2))
+    narrows = angles.shape[0]
+    positions: ma.MaskedArray = ma.empty((len(paths), narrows, 2))
     # orientation: ma.MaskedArray = ma.empty((len(paths)*narrows, 2))
     for it, path in enumerate(paths):
         vertices: np.ndarray[np.dtype[float]] = path.vertices  # type:ignore
         nvertices: int = vertices.shape[0]
         if nvertices == 0:
-            midpoints[it] = ma.masked
-            # orientation[it] = ma.masked
+            positions[it] = ma.masked
+        elif np.var(vertices[:, 0]) > 0.01:
+            # this is a chamber curved line
+            # print("---")
+            positions[it] = vertices[
+                np.argmax(vertices[:, 0] * np.cos(angles)[:, np.newaxis] + vertices[:, 1] * np.sin(angles)[:, np.newaxis], axis=-1)
+            ]
+            # print(positions[it])
+            # print(positions[it, :, 0] < 2 * dims[0])
+            positions[it, positions[it, :, 0] < 2 * dims[0]] = ma.masked
+            # print(positions[it])
         else:
-            midpoints[it] = vertices[np.argmin(np.abs(vertices[:, 1]))]
-            # orientation[it] = vertices[nvertices // 2 + 1] - vertices[nvertices // 2]
+            positions[it, 0] = vertices[np.argmin(np.abs(vertices[:,1]))]
+            positions[it, 1:] = ma.masked
+
+    positions = positions.reshape((-1, 2))
+    if np.all(positions.mask):
+        return
 
     # now get arrow orientations by interpolating the vector field q
     # x and y must have shapes (nx,), (ny,) -- these are grid points
@@ -320,8 +338,8 @@ def add_arrowheads(contours: QuadContourSet, x, y, q, arrowlength: float = 0.1):
     # arrow_pos must have a shape (narrows, 2) -- x, y coords for each arrow
     normalised_q = q/np.linalg.norm(q, axis=-1)[..., np.newaxis]
     q_int = ma.array(
-        scipy.interpolate.interpn((x, y), normalised_q, midpoints, method="linear"),
-        mask = midpoints.mask
+        scipy.interpolate.interpn((x, y), normalised_q, positions, method="linear"),
+        mask = positions.mask
     )
     colors = contours.colorizer.to_rgba(contours.cvalues)  # type:ignore
     # lw: float = contours.get_linewidth()[0] # type:ignore
@@ -329,54 +347,89 @@ def add_arrowheads(contours: QuadContourSet, x, y, q, arrowlength: float = 0.1):
     unit = "inches"
 
     ax.quiver(
-        midpoints[:, 0], midpoints[:, 1], 
+        positions[:, 0], positions[:, 1], 
         q_int[:, 0], q_int[:, 1],
         color=colors, zorder=2, pivot="mid",
         scale=1/arrowlength, scale_units=unit,
         minlength=0.8, minshaft=0.9,
-        width=arrowlength/5, units=unit, headaxislength=5
+        width=arrowlength/5, units=unit, headaxislength=5, **kwargs
     )
 
 
-def solenoidal_streamplot(ax, data, dims, integration_method: Callable[..., np.ma.MaskedArray]=trapezoid_integrate, smooth: bool | int=True):
+def solenoidal_streamplot(ax: axes.Axes, data: Sequence[fieldType], dims: tuple[float, ...], integration_method: Callable[..., np.ma.MaskedArray]=trapezoid_integrate, smooth: bool | int=True, ntunnel=3, nchamber=7, line_scale: float=1, angles=np.array([np.pi, 0, -np.pi])/2, draft=False, p1=85, p2=60):
     x, y, ux, uy = data
     ux, uy = tunnel_chamber_symmetrize(ux, uy)
 
-    if not isinstance(smooth, bool) and not isinstance(smooth, int):
+    if not isinstance(smooth, int):
         raise TypeError
 
-    if (isinstance(smooth, bool) and smooth) or isinstance(smooth, int):
-        radius = smooth if isinstance(smooth, int) else 10  # arbitrary default
+    if (isinstance(smooth, bool) and smooth) or type(smooth) is int:
+        radius = smooth if type(smooth) is int else 4  # arbitrary default
+        assert type(radius) is int
+        print(f"{radius=}")
         ux = rolling_average(ux, radius)
         uy = rolling_average(uy, radius)
 
     psi = integration_method(x, y, ux, uy, dims)
 
-    # 3 lines in tunnel, 7 in chamber -- arbitrary
-    x_opening = get_x_opening(x, dims)
-    x_coords = np.concatenate((
-        np.linspace(0,          x_opening,  7, dtype=int, endpoint=True)[1::2],
-        np.linspace(x_opening,  x.shape[0], 15, dtype=int, endpoint=False)[1::2]
-    ))
-    print(x.shape)
-    y0 = x.shape[1]//2
-    print(psi[x_coords, y0])
-    lvls = np.sort(psi[x_coords, y0])
-    qset = ax.contour(x + dims[0], y, psi, levels=lvls, linewidths=2, colors="black", linestyles="solid")
-    add_arrowheads(qset, x[:, 0] + dims[0], y[0, :], np.stack((ux, uy), axis=-1), 0.15)
-    
+    # the levels we chose for psi depend on the presence of vortices in the chamber
+    # vortices correspond to an extremum of psi in the bulk of the device,
+    # i.e. on the y component of the vector field changing sign
+    y0_ind = x.shape[1]//2
+    ext_indices: np.ndarray = (uy[1:, y0_ind]*uy[:-1, y0_ind] < 0).nonzero()[0]
+    print(ext_indices, uy.shape)
+    if ext_indices.size > 0:
+        ext_indices: np.ndarray = ext_indices[(ext_indices > 10) & (ext_indices < uy.shape[0] - 20)]
+        # print(ext_indices)
+        vortices = ext_indices.shape != (0,)
+    else:
+        vortices = False
+    x0_ind = np.argmin(np.abs(uy[:, y0_ind]))
+    a, b, R, d = dims
+    x_max_ind = x.shape[0]-2
+    # fix the contour spacing to make sure we have lines on the far side of the chamber
+    x1_ind, x2_ind = p1*x_max_ind//100, p2*x_max_ind//100
+    spacing = - psi[x1_ind, y0_ind] + psi[x2_ind, y0_ind]
+
+    # print(vortices)
+    # print(ext_indices)
+    # print(psi[-10:, y0_ind])
+
+    if vortices:
+        x0_ind = ext_indices[0]
+        # print(psi[x0_ind, y0_ind], psi[x1_ind, y0_ind], psi[x2_ind, y0_ind])
+        # print(psi[0, y0_ind], psi[x_max_ind, y0_ind])
+        # lvls_chamber = np.sort(np.linspace(psi[x0_ind, y0_ind], psi[x_max_ind, y0_ind], 2*nchamber + 1)[1::2])
+        lvls_chamber = np.sort(np.arange(psi[x1_ind, y0_ind], psi[x0_ind, y0_ind], spacing))
+        lvls_tunnel = np.sort(np.linspace(psi[0, y0_ind], psi[x_max_ind, y0_ind], 2*ntunnel + 1)[1::2])
+    else:
+        # arbitrary edge between two streamline spacing
+        x0_ind = np.searchsorted(x[:, y0_ind], a, side="right")
+        # lvls_chamber = np.sort(np.linspace(psi[x0_ind, y0_ind], psi[x_max_ind, y0_ind], 4*nchamber + 1))[1::2]
+        lvls_chamber = np.sort(np.arange(psi[x1_ind, y0_ind], psi[x0_ind, y0_ind], spacing))
+        lvls_tunnel = np.sort(np.linspace(psi[0, y0_ind], psi[x0_ind, y0_ind], 2*ntunnel + 1))[1::2]
+    # print(lvls_chamber)
+    # print(lvls_tunnel)
+    qset = ax.contour(x + dims[0], y, psi, levels=lvls_chamber, linewidths=line_scale, colors="black", linestyles="solid", alpha=0.6)
+    # add_arrowheads(qset, x[:, 0] + dims[0], y[0, :], np.stack((ux, uy), axis=-1), dims, 0.1, angles=np.array([0]))
+    add_arrowheads(qset, x[:, 0] + dims[0], y[0, :], np.stack((ux, uy), axis=-1), dims, arrowlength=line_scale*0.07, angles=angles)
+    qset = ax.contour(x + dims[0], y, psi, levels=lvls_tunnel, linewidths=line_scale, colors="black", linestyles="solid")
+    add_arrowheads(qset, x[:, 0] + dims[0], y[0, :], np.stack((ux, uy), axis=-1), dims, arrowlength=line_scale*0.07)
+
 
 def test():
+    dims = (None, ) * 4
     t = np.linspace(0, 3)
     x, y = np.meshgrid(t, t)
     z = x**2 + y**2
     vec_field = np.stack((-y, x), axis=-1)
     qset = plt.contour(x, y, z, levels=np.linspace(0.5, 4, 8)**2)
-    add_arrowheads(qset, t, t, vec_field)
+    plt.contourf(x, y, z)
+    add_arrowheads(qset, t, t, dims, vec_field)
     plt.colorbar()
     plt.savefig("test.png", dpi=500)
     return qset
 
-
+# transparency in the chamber, full in the tunnel
 if __name__ == "__main__":
     test()

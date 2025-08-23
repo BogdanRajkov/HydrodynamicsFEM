@@ -1,23 +1,38 @@
 import csv
 import numpy as np
+from scipy.interpolate import CubicSpline
 import matplotlib as mpl
 import matplotlib.pyplot as plt
-from matplotlib import axes, cm, colors, ticker, figure
+from matplotlib import axes, cm, colors, ticker, figure, patches, text  # , transforms
 from matplotlib import font_manager
-from typing import Any
+from matplotlib.contour import QuadContourSet
+from matplotlib.patches import Rectangle
+from typing import Any, Sequence
 
-from scipy.interpolate import NearestNDInterpolator
-from scipy.signal import savgol_filter
-
+# from mpl_toolkits.axes_grid1 import Divider, make_axes_locatable
 import streamlines
+from colorbar import get_cvals, cmap_norm_levels, plot_colorbars
+# import cmocean
+# import palettable
 
+temp_colors = ["midnightblue", "#1a61bf", "#006bcf", "#1ea5b4", "orange", "#e65727", "#ce1e41", "maroon"]
+div_t, delta_t, prefactor_t = 25, 0.0075, 100/3
 cmaps = mpl.colormaps
+volt_cmap = cmaps["viridis"]
+volt_colors = np.array([volt_cmap(x) for x in np.linspace(0, 1, 8)])
+# volt_cvals = np.array([-6, -0.01, -5e-6, -5e-7, 5e-7, 5e-6, 0.01, 6])
+v1, v2 = 5e-6, 5e-7
+volt_cvals = np.array([-6, -0.01, -v1, -v2, v2, v1, 0.01, 6])
+vorticity_colors = ["#ff00e6","#7d0aad","#010c5e","grey","#1d5e01","#52b528","#d6c400"]
+lim = 0.01
+vorticity_cvals = list(np.array([-1, -1/25, -1/100, 0.0, 1/100, 1/25, 1]) * lim)
 
-def in_rect(xs, ys, p1, p2, eps=0.):
+
+def in_rect(xs: np.ndarray, ys: np.ndarray, p1: tuple[float, float], p2: tuple[float, float], eps=0.):
     return (p1[0]-eps <= xs) & (xs <= p2[0]+eps) & (p1[1]-eps <= ys) & (ys <= p2[1]+eps)
 
 
-def in_circle(xs, ys, origin, R, eps=0.):
+def in_circle(xs: np.ndarray, ys: np.ndarray, origin: tuple[float, float], R: float, eps=0.):
     x0, y0 = origin
     return (xs-x0)**2 + (ys-y0)**2 <= (R+eps)**2
 
@@ -30,6 +45,18 @@ def get_mask(dims, x, y, eps=0.):
         in_circle(x, y, (a+R-d, 0), R, eps) | 
         in_rect(x, y, (a-d, -opening), (a-2*eps, opening))
     )
+
+
+def save_mask(dims):
+    x = np.linspace(-dims[0], dims[0]+2*dims[2]-dims[3], 1000)
+    y = np.linspace(-dims[2], dims[2], 1000)
+    xx, yy = np.meshgrid(x, y)
+    mask = (get_mask(dims, xx, yy).astype(int) * 128) + 127
+    ax = plt.gca()
+    ax.imshow(mask, cmap="gray", norm=colors.Normalize(vmin=0, vmax=255))
+    ax.set_aspect("equal")
+    ax.axis("off")
+    plt.savefig("mask.svg", dpi=500)
 
 
 def get_dims(path=""):
@@ -45,28 +72,17 @@ def get_dims(path=""):
     return a, b, R, d
 
 
-def load_data(path, dims, indices: Any=slice(None), eps=-2e-3):
+def load_data(path, dims, indices: Any=slice(None), eps=-2e-3) -> np.ma.MaskedArray:
     data = np.moveaxis(np.load(path), -1, 0)
     nvar = data.shape[0] - 2
     x, y = data[:2]
     mask_2d = get_mask(dims, x, y, eps)
-    print("mask:", np.count_nonzero(mask_2d))
     mask_3d = np.concatenate((
         np.zeros((2,) + x.shape, dtype=bool),
         np.tile(mask_2d, reps=(nvar, 1, 1))
     ))
     masked_data = np.ma.masked_array(data, mask_3d)
     return masked_data[indices]
-
-
-def norm(min, max):
-    def _forward(x):
-        return np.arctan(x)+np.pi/2
-
-    def _inverse(x):
-        return np.tan(x-np.pi/2)
-
-    return colors.FuncNorm((_forward, _inverse), vmin=min,vmax=max) # type: ignore
 
 
 def name(dT, dV):
@@ -108,7 +124,80 @@ def print_statistics(var_name: str, delta: float, dims, data) -> dict[str, float
     return out
 
 
-def density_plot(plot_ax: axes.Axes, dims, data, cbar_ax=None, **kwargs):
+def add_boundary_conditions(ax: axes.Axes, dims: tuple[float, ...], bcs: tuple[float, ...], clr: tuple[str, str] | str="black", bg: tuple[float, float]=(0, 1)):
+    (a, b, R, _) = dims
+    (Teq, dT, dV) = bcs
+    contours = None
+
+    if type(clr) is str:
+        clr = (clr, clr)
+
+    # find a filled QuadContourSet in ax
+    for coll in ax.collections:
+        if isinstance(coll, QuadContourSet) and len(coll.get_facecolor())> 0:
+            contours = coll
+    if contours is None:
+        raise RuntimeError("add_boundary_conditions must be called after contourf!")
+    top_bg, bottom_bg = contours.colorizer.to_rgba(np.array(bg), norm=False)
+
+    ref_rect = Rectangle((-a, b), 2*a, a)
+    ax.add_artist(ref_rect)
+
+    ct = "{0} K\n{1} mV"
+    cb = "{1} mV\n{0} K"
+    # t = "{0}K"
+    # v = "{1}mV"
+    # text = "{1} mV"
+    # xpos, ypos = dims[0], b + 0.2
+    xpos, ypos = 0, R-0.5
+    kwargs: dict[str, Any] = {"fontweight": "bold", "ha": "left"}  # , "size": "x-small"}
+    top_kwargs: dict[str, Any] = {"va": "top", "c": clr[0]}  # , "backgroundcolor": top_bg}
+    bot_kwargs: dict[str, Any] = {"va": "bottom", "c": clr[1]}  # , "backgroundcolor": bottom_bg}
+    texts: list[text.Text] = []
+    texts += [ax.text(xpos,  ypos,  ct.format(Teq-dT, -dV), **(kwargs | top_kwargs))]
+    texts += [ax.text(xpos, -ypos,  cb.format(Teq+dT, +dV), **(kwargs | bot_kwargs))]
+    # texts += [ax.text(xpos,  ypos + 1,  t.format(Teq-dT, -dV), **(kwargs | top_kwargs))]
+    # texts += [ax.text(xpos, -ypos,      t.format(Teq+dT, +dV), **(kwargs | bot_kwargs))]
+    # texts += [ax.text(xpos,  ypos,      v.format(Teq-dT, -dV), **(kwargs | top_kwargs))]
+    # texts += [ax.text(xpos, -ypos - 1,  v.format(Teq+dT, +dV), **(kwargs | bot_kwargs))]
+    # fig = ax.get_figure(root=True)
+    # assert fig is not None
+    # fig.draw_without_rendering()
+    # desired_width = ref_rect.get_window_extent().width
+    ref_rect.remove()
+    # for txt in texts:
+    #     scale = desired_width / txt.get_window_extent().width
+    #     txt.set_fontsize(txt.get_fontproperties().get_size_in_points() * scale * 0.8)
+
+
+def calculate_divergence(x, y, qx, qy):
+    div = np.ma.zeros_like(qx)
+    dx, dy = x[1, 0] - x[0, 0], y[0, 1] - y[0, 0]
+    
+    for y_it in range(qx.shape[1]):
+        for slc in np.ma.clump_unmasked(qx[:, y_it]):
+            div[slc, y_it] += np.gradient(qx[slc, y_it], dx)
+    
+    for x_it in range(qy.shape[0]):
+        for slc in np.ma.clump_unmasked(qy[x_it, :]):
+            div[x_it, slc] += np.gradient(qy[x_it, slc], dy)
+
+    return div
+
+
+def plot_divergence(bcs, dims):
+    _, dT, dV = bcs
+    x, y, qx, qy = load_data(f"./graphiteResults/J-{name(dT, dV)}.npy", dims, indices=slice(4))
+    div = calculate_divergence(x, y, qx, qy)
+    
+    fig, ax = plt.subplots(1, 1)
+    stuff = cmap_norm_levels(vorticity_colors, vorticity_cvals)
+    color_kwargs = {"cmap": stuff[0], "norm": stuff[1], "locator": stuff[2]}
+    density_plot(ax, dims, (x, y, div), **color_kwargs)
+    fig.savefig(f"div_{name(dT, dV)}.png")
+ 
+
+def density_plot(plot_ax: axes.Axes, dims, data, cbar_ax: axes.Axes | None=None, **kwargs):
     for ax in (plot_ax, ):
         for axis in ax.xaxis, ax.yaxis:
             axis.set_minor_locator(ticker.AutoMinorLocator(2))
@@ -118,7 +207,7 @@ def density_plot(plot_ax: axes.Axes, dims, data, cbar_ax=None, **kwargs):
     if "levels" not in kwargs.keys():
         kwargs["levels"] = 999
 
-    contours = plot_ax.contourf(x + dims[0], y, z, zorder=-2, **kwargs)
+    contours = plot_ax.contourf(x + dims[0], y, z, zorder=-2, extend="both", **kwargs)
     plot_ax.set_rasterization_zorder(-1)
     plot_ax.set_aspect('equal')
 
@@ -133,63 +222,25 @@ def density_plot(plot_ax: axes.Axes, dims, data, cbar_ax=None, **kwargs):
     plot_ax.set_ylabel("y [μm]")
 
 
-def plot_temp(ax, dims, bcs, data, cbar_ax=None, **kwargs):
+def plot_temp(ax, dims, bcs, data, cbar_ax=None, draft=False, **kwargs):
     a = dims[0]
     Teq, dT, dV = bcs   
     x, _, T = data
 
-    # temp_norm = colors.Normalize(vmin=Teq-dT, vmax=Teq+dT, clip=False)
-    # temp_cmap = cmaps['magma']
-
-    delta=1e-4
-    prefact=10
-
     if dT == 0:
-        dT, delta = 0.025 * dV, 5e-4 * dV  # magic numbers, should make proportional to bcs
+        dT = 0.025 * dV # magic numbers
 
     avT = np.average(T[x > a])
-    cvals  = [
-        Teq-dT,Teq-(dT/12.5)*5.,avT-prefact*delta,avT-delta,avT+delta, avT+prefact*delta,Teq+(dT/12.5)*5.,Teq+dT
-    ]
-    levels = np.concatenate((
-        np.linspace(cvals[0], cvals[2], num=100, endpoint=False),
-        np.linspace(cvals[2], cvals[5], num=800, endpoint=False), 
-        np.linspace(cvals[5], cvals[-1], num=100)
-    ))
-    print(cvals)
-
-    color_list = ["midnightblue", "#1a61bf", "#006bcf", "#1ea5b4", "orange", "#e65727", "#ce1e41", "maroon"]
-    temp_norm = norm(Teq-dT, Teq+dT)
-    tuples = list(zip(map(temp_norm,cvals), color_list))
-    temp_cmap = colors.LinearSegmentedColormap.from_list("my",tuples,N=10000)
-
+    temp_cmap, temp_norm, levels = cmap_norm_levels(temp_colors, get_cvals(Teq, dT, div_t, avT, delta_t, prefactor_t), draft)
     density_plot(ax, dims, data, cmap=temp_cmap, norm=temp_norm, cbar_ax=cbar_ax, levels=levels, **kwargs)
 
 
 def plot_veff(ax, dims, bcs, data, cbar_ax=None):
-    a = dims[0]
     _, _, dV = bcs
     x, _, V = data
 
-    abs_dV = np.abs(dV) * 1e-3
-    av_dV = np.average(V[x > a])
-
-    delta=1e-5
-    prefact=10
-    
-    if dV == 0:
-        abs_dV, delta = 7.5e-7, 1e-9  # magic numbers, should make proportional to bcs
-
-    veff_norm=norm(-abs_dV, +abs_dV)
-    cvals  = [-abs_dV, -abs_dV/2, av_dV-prefact*delta, av_dV-delta, av_dV+delta, av_dV+prefact*delta, abs_dV/2, abs_dV]
-
-    # color_list = ["midnightblue", "#1a61bf", "#006bcf", "#1ea5b4", "orange", "#e65727", "#ce1e41", "maroon"]
-    color_list = [cmaps["viridis"](x) for x in np.linspace(0, 1, 8)]
-
-    tuples = list(zip(map(veff_norm,cvals), color_list))
-    veff_cmap = colors.LinearSegmentedColormap.from_list("my",tuples,N=1000000)
-
-    density_plot(ax, dims, data, cmap=veff_cmap, norm=veff_norm, cbar_ax=cbar_ax)
+    veff_cmap, veff_norm, levels = cmap_norm_levels(volt_colors, volt_cvals)
+    density_plot(ax, dims, data, cmap=veff_cmap, norm=veff_norm, cbar_ax=cbar_ax, levels=levels)
     
 
 def plot_velocity(ax, dims, data, u_max, cbar_ax=None):
@@ -243,12 +294,12 @@ def inversion_plot(ax: axes.Axes, dims, dVs, datas):
     std = np.empty_like(dVs, dtype=float)
 
     for it, dV in enumerate(dVs):
-        x, y, T = datas[it][(0, 1, 2), :]
+        x, y, T = datas[it]
         T_up = T[(x > a) & (y > 0)]
         T_down = T[(x > a) & (y < 0)]
 
-        inversion[it] = np.max(T_up) - np.min(T_down)
-        std[it] = np.sqrt(np.std(T_up)**2 + np.std(T_down)**2)
+        inversion[it] = (np.max(T_up) - np.min(T_down)) - (np.max(T_down) - np.min(T_up))
+        std[it] = np.sqrt(np.std(T_up)**2 + np.std(T_down)**2)  # type:ignore
         # xmin, ymin = x[T == np.min(T_down)], y[T == np.min(T_down)]
         # xmax, ymax = x[T == np.max(T_up)], y[T == np.max(T_up)]
         # dmax = np.sqrt((xmax-R-a+d)**2 + ymax**2)
@@ -260,65 +311,214 @@ def inversion_plot(ax: axes.Axes, dims, dVs, datas):
     cblue = "#29AECB"
     cred = "#ce1e41"
     # print(dVs, inversion, std)
+    xs = np.linspace(min(dVs), max(dVs))
+    top_line = CubicSpline(dVs, inversion+std)(xs)
+    mid_line = CubicSpline(dVs, inversion)(xs)
+    bot_line = CubicSpline(dVs, inversion-std)(xs)
+
     ax.scatter(dVs, inversion, color=cblue)
-    ax.fill_between(dVs, inversion-std, inversion+std, alpha=0.3, color=cblue) # type: ignore
-    ax.plot(dVs, inversion, color=cblue)
+    ax.fill_between(xs, top_line, bot_line, alpha=0.3, color=cblue, zorder=2) # type: ignore
+    ax.plot(xs, mid_line, color=cblue)
     ax.set_xlim(left=-6, right=6)
-    ax.set_ylim(bottom=0)
+    # ax.set_ylim(bottom=-4, top=6)
+    # ax.set_yticks([-2, 0, 2, 4])
+    # ax.set_ylim(bottom=0)
     ax.set_xlabel("$\\Delta$V [mV]")
     ax.set_ylabel("T inversion [mK]")
-    ax.annotate("phonon-only\nhydrodynamics", (2.5, 1.85), color=cred, size="x-small")
+    # ax.annotate("phonon-only\nhydrodynamics", (2.5, 1.85), color=cred, size="x-small")
+    ax.annotate("ph only", (2.6, 1.4), color=cred)
 
+    ax.xaxis.set_major_locator(ticker.MultipleLocator(3))
+    ax.xaxis.set_minor_locator(ticker.MultipleLocator(1))
+    ax.yaxis.set_minor_locator(ticker.MultipleLocator(1))
+    
     ax.hlines(1.8, -10, 10, colors=cred, linestyles="dashed", linewidth=1) # type: ignore
 
 
-def voltage_control_figure(path, dims, Teq, dT, dVs):
-    fig, axs = plt.subplots(2, 6, width_ratios=(1, 3, 10, 1, 13, 10), figsize=(15, 6), gridspec_kw={"hspace": 0.05})
-    ((cbar_heat,   _, left_heat_ax,   _, _,  right_heat_ax), 
-     (cbar_charge, _, left_charge_ax, _, _, right_charge_ax)) = axs
+def add_bar(ax: axes.Axes, dims: tuple[float,...]):
+    ax.set_clip_on(False)
+    a, b, R, d = dims
+    x, y, length = 2*(a+R)-d-0.2, a-R, 2
+    ax.hlines(y, x-length, x, linewidth=2, color="k")
+    ax.annotate(f"{length} μm", (x, y-0.3), ha="right", va="top")  # , size="x-small")
 
-    xlabel, ylabel = "x [μm]", "y [μm]"
 
-    left_charge_ax.set_xlabel(xlabel)
-    left_charge_ax.set_ylabel(ylabel)
+def voltage_control_figure(path, dims, Teq, dT, fig_dVs, inv_dVs, draft=False, frame=True):
+    # assert len(fig_dVs) == 3
+    nrows, ncols = 2, len(fig_dVs) + 2
+    dV_cols = tuple(range(1, 1+len(fig_dVs)))
+    heat_row, charge_row = 0, 1
+    width_tot = 16.5
+
+    # ---create figure---
+    w_cbar, w_main, w_inv = 1, 10, 3
+    h1, h2 = 10, 1
+    fig = plt.figure(figsize=(width_tot, 5.2*(h1+h2)/h1), layout="compressed")
     
-    for ax in left_heat_ax, right_heat_ax, right_charge_ax:
-        ax.xaxis.set_ticklabels([])
-        ax.yaxis.set_ticklabels([])
+    w_ratios = (w_cbar,) + (0.25*w_main,) * 4 + (w_inv,)
+    gridspec = fig.add_gridspec(nrows, ncols, width_ratios=w_ratios, hspace=0.1, wspace=0.1, bottom=0.5)
+    axs_device: np.ndarray[tuple[int, int], np.dtype[np.object_]] = np.empty((2, len(fig_dVs)), dtype=np.object_)
 
-    gs = axs[0, 0].get_gridspec()
-    for col in (1, 3, 4):
-        for ax in axs[:, col]:
-            ax.remove()
-    fig.tight_layout()
+    # ---device plots---
+    for col_it, (dV, col) in enumerate(zip(fig_dVs, dV_cols)):
+        print(dV)
+        
+        x, y, T, V = load_data(f"{path}{name(dT, dV)}.npy", dims, indices=slice(4))
+        V *= 1000  # change unit from V to mV
+        avT = np.average(T[x > dims[0]])
+        avV = np.average(V[x > dims[0]])
+        temp_cvals = get_cvals(Teq, dT, div_t, avT, delta_t*dT/12.5, prefactor_t)
+        temp_stuff = cmap_norm_levels(temp_colors, temp_cvals, draft)
+        volt_cvals_copy = np.copy(volt_cvals)
+        volt_cvals_copy[2:-2] += avV
+        volt_stuff = cmap_norm_levels(volt_colors, volt_cvals_copy, draft)
+        # heat_flux = load_data(f"{path}Q-{name(dT, dV)}.npy", dims, indices=slice(4))
+        heat_flux: Any = load_data(f"{path}Q-{name(dT, dV)}.npy", dims, indices=slice(4))
+        charge_flux: Any = load_data(f"{path}J-{name(dT, dV)}.npy", dims, indices=slice(4))
 
-    left_bcs  = (Teq, dT, dVs[0])
-    right_bcs = (Teq, dT, dVs[-1])
+        for row, scalar_field, flux, stuff in ((heat_row, T, heat_flux, temp_stuff), (charge_row, V, charge_flux, volt_stuff)):
+            axs_device[row, col_it] = fig.add_subplot(gridspec[row, col])
+            density_plot(axs_device[row, col_it], dims, (x, y, scalar_field), cmap=stuff[0], norm=stuff[1], locator=stuff[2])
+            streamlines.solenoidal_streamplot(axs_device[row, col_it], flux, dims, ntunnel=2, smooth=1)
+            # add_boundary_conditions(axs[row][col], dims, (Teq, dT, dV))
 
-    datas = [load_data(path + name(dT, dV) + ".npy", dims) for dV in dVs]
-    left_temp = datas[0][(0, 1, 2),]
-    right_temp = datas[-1][(0, 1, 2),]
-    left_veff = datas[0][(0, 1, 3),]
-    right_veff = datas[-1][(0, 1, 3),]
+    for row in (heat_row, charge_row):
+        for col in range(len(fig_dVs)):
+            axs_device[row, col].annotate(f"{chr(ord("a") + col + row*len(fig_dVs))})", xy=(1, 1), xycoords="axes fraction", ha="right", va="top")
+            # place axis labels on the bottom left axis
+            if row == nrows-1:    
+                axs_device[row, col].set_xlabel("x [μm]")
+            else:  # remove ticklabels from all other axes
+                axs_device[row, col].xaxis.set_ticklabels([])
+                axs_device[row, col].set_xlabel("")
+            if col == min(dV_cols):    
+                axs_device[row, col].set_ylabel("y [μm]")
+            else:  # remove ticklabels from all other axes
+                axs_device[row, col].yaxis.set_ticklabels([])
+                axs_device[row, col].set_ylabel("")
+            # set axis ticks
+            for axis in (axs_device[row, col].xaxis, axs_device[row, col].yaxis):
+                axis.set_major_locator(ticker.MultipleLocator(4))
+                axis.set_minor_locator(ticker.MultipleLocator(2))
 
-    plot_temp(left_heat_ax,  dims, left_bcs,  left_temp, cbar_heat)
-    plot_temp(right_heat_ax, dims, right_bcs, right_temp)
-    plot_veff(left_charge_ax,  dims, left_bcs,  left_veff, cbar_charge)
-    plot_veff(right_charge_ax, dims, right_bcs, right_veff)
+            # overwrites everything above            
+            if not frame:
+                axs_device[row, col].axis("off")
+                add_bar(axs_device[row, col], dims)
 
-    for ax in left_heat_ax, right_heat_ax, left_charge_ax, right_charge_ax:
-        ax.xaxis.set_major_locator(ticker.MultipleLocator(4))
-        ax.yaxis.set_major_locator(ticker.MultipleLocator(4))
-        # ax.minorticks_off()
-        ax.xaxis.set_minor_locator(ticker.MultipleLocator(1))
-        ax.yaxis.set_minor_locator(ticker.MultipleLocator(1))
+    # ---inversion axes---
+    ax_inversion = fig.add_subplot(gridspec[:, -1])
+    datas = [load_data(f"{path}{name(dT, dV)}.npy", dims, indices=slice(3)) for dV in inv_dVs]
+    inversion_plot(ax_inversion, dims, inv_dVs, datas)
+    # ext = inversion_ax.get_window_extent().extents
+    # bot = axs[1][0].get_window_extent().min[1]
+    # new_ext = fig_inv.transSubfigure.inverted().transform(((ext[0], bot), (ext[2], ext[3])))
+    # print(new_ext)
+    # new_bbox = transforms.Bbox(new_ext)
+    # inversion_ax.set_position(new_bbox)
+
+    # ---colorbar axes---
+    temp_cvals = get_cvals(Teq, dT, div_t, Teq, delta_t*dT, prefactor_t)
+    ax_cbar_temp = fig.add_subplot(gridspec[heat_row, 0])
+    plot_colorbars(ax_cbar_temp, 2, temp_colors, temp_cvals)
+    ax_cbar_volt = fig.add_subplot(gridspec[charge_row, 0])
+    plot_colorbars(ax_cbar_volt, 3, volt_colors, volt_cvals)
+
+    # dV increases annotation
+    fig_title = fig
+    fig_title.suptitle(r"$\Delta V$ increases", va="top", x=0.5, y=0.1, fontsize="medium")
+    # fig_title.suptitle("Temperature\nPotential", va="top", x=0.5, y=0.7, fontsize="medium")
+    left, right = (0.3, 0.15), (0.7, 0.15)
+    fig_title.add_artist(patches.FancyArrowPatch(
+        left, right, arrowstyle="-|>, head_width=0.15", 
+        mutation_scale=20, color="k", capstyle="butt", joinstyle="miter"
+    ))
+
+    fig.savefig("inversion.svg", dpi=1000)
+    return fig
+
+
+def vte_vs_dte(path, dims, bcs, draft=False):
+    heat_row, charge_row = 0, 1
+
+    # ---create figure---
+    nrows, ncols = 2, 3
+    w_cbar, w_main = 1, 10
+    cols_device = 1, 2
+    fig: figure.Figure
+    axs: Sequence[Sequence[axes.Axes]]
+    # fig = plt.figure(figsize=(w_cbar + w_main, 5.6))
+    # gridspec = fig.add_gridspec(2, 4)
+    # axs = np.empty((2, 2))
+    fig, axs = plt.subplots(nrows, ncols, figsize=(7, 5.6), gridspec_kw={"hspace": 0.05, "wspace": 0.05}, width_ratios=(w_cbar, w_main, w_main), layout="constrained")
+
+    # ---device plots---
+    Teq, dT, dV = bcs
+    volt_cvals = np.linspace(-0.02, 0.02, 8)
+
+    vte_data = np.ma.concatenate((
+        load_data(f"{path}{name(dT, dV)}.npy", dims, indices=slice(4)),
+        load_data(f"{path}Q-{name(dT, dV)}.npy", dims, indices=slice(2, 4)),
+        load_data(f"{path}J-{name(dT, dV)}.npy", dims, indices=slice(2, 4))
+    ))
+    dte_data = np.ma.concatenate((
+        load_data(f"{path}diff-{name(dT, dV)}.npy", dims, indices=slice(4)),
+        load_data(f"{path}Qdiff-{name(dT, dV)}.npy", dims, indices=slice(2, 4)),
+        load_data(f"{path}Jdiff-{name(dT, dV)}.npy", dims, indices=slice(2, 4))
+    ))
+
+    for col, data in zip(cols_device, (vte_data, dte_data)):
+        x, y, T, V, qx, qy, jx, jy = data
+        V *= 1000  # change unit from V to mV
+        print(np.max(np.abs(V)))
+
+        avT = np.average(T[x > dims[0]])
+        # avV = np.average(V[x > dims[0]])
+        # volt_cvals_copy = np.copy(volt_cvals)
+        # volt_cvals_copy[2:-2] += avV
+        temp_stuff = cmap_norm_levels(temp_colors, get_cvals(Teq, dT, div_t, avT, delta_t, prefactor_t), draft)
+        volt_stuff = cmap_norm_levels(volt_colors, volt_cvals, draft)
+        # for x, y, z, ux, uy, stuff, row
+        # temperature plot
+        density_plot(axs[heat_row][col],   dims, (x, y, T), cmap=temp_stuff[0], norm=temp_stuff[1], locator=temp_stuff[2])
+        streamlines.solenoidal_streamplot(
+            axs[heat_row][col],   (x, y, qx, qy), dims, draft=draft, smooth=False
+        )
+        # voltage plot
+        density_plot(axs[charge_row][col], dims, (x, y, V), cmap=volt_stuff[0], norm=volt_stuff[1], locator=volt_stuff[2])
+        streamlines.solenoidal_streamplot(
+            axs[charge_row][col], (x, y, jx, jy), dims, draft=draft, smooth=False
+        )
+
+    for row in range(nrows):
+        for col in cols_device:
+            # place axis and tick labels on "outer" axes only
+            if row == nrows-1:    
+                axs[row][col].set_xlabel("x [μm]")
+            else:
+                axs[row][col].xaxis.set_ticklabels([])
+                axs[row][col].set_xlabel("")
+            if col == 0:    
+                axs[row][col].set_ylabel("y [μm]")
+            else:
+                axs[row][col].yaxis.set_ticklabels([])
+                axs[row][col].set_ylabel("")
+
+    # add_boundary_conditions(axs[0][0], dims, bcs)
+    for row in range(nrows):
+        for col in cols_device:
+            # add_boundary_conditions(axs[row][col], dims, bcs)
+            axs[row][col].xaxis.set_major_locator(ticker.MultipleLocator(4))
+            axs[row][col].yaxis.set_major_locator(ticker.MultipleLocator(4))
+            axs[row][col].xaxis.set_minor_locator(ticker.MultipleLocator(1))
+            axs[row][col].yaxis.set_minor_locator(ticker.MultipleLocator(1))
+
+    temp_cvals = get_cvals(Teq, dT, div_t, Teq, delta_t, prefactor_t)
+    plot_colorbars(axs[0][0], 2, temp_colors, temp_cvals)
+    plot_colorbars(axs[1][0], 2, volt_colors, volt_cvals)
     
-    inversion_ax = fig.add_subplot(gs[:, 4])
-    inversion_plot(inversion_ax, dims, dVs, datas)
-    inversion_ax.xaxis.set_major_locator(ticker.MultipleLocator(3))
-    inversion_ax.xaxis.set_minor_locator(ticker.MultipleLocator(1))
-
-    fig.savefig("inversion.png")
+    fig.savefig("vte_vs_dte.svg", dpi=200)
+    # return fig
 
 
 def heat_flux_profile_vs_voltage(path, dims, dT, dVs):
@@ -335,79 +535,71 @@ def heat_flux_profile_vs_voltage(path, dims, dT, dVs):
     fig.savefig("q.png")
 
 
-def debug_integration(path, dims, bcs):
-    _, dT, dV = bcs
-    variables = load_data(f"{path}{name(dT, dV)}.npy", dims)
-    x, y, qx, qy = load_data(f"{path}Q-{name(dT,dV)}.npy", dims, indices=((0, 1, 10, 11),))
-    qx, qy = streamlines.tunnel_chamber_symmetrize(qx, qy)
-
-    # xo = get_x_opening(x, dims)
-    
-    # qx[...], qy[...] = 0, 0
-    # qy[:xo, :] = 1
-    x0, y0 = 200, 601
-    psi_new = streamlines.threepath_integrate(x, y, qx, qy, dims)
-    # plt.plot(x[:, y0], psi_new[:, y0], label="three paths average")
-    # print("new:", len(psi_new.mask.nonzero()[0]))
-    # plt.plot(x[:, y0], psi_new[:, y0]-np.min(psi_new[:,y0]), label="new")
-    # plt.plot(y[x0, :], psi_new[x0, :], label="three paths average")
-    psi_old = streamlines.trapezoid_integrate(x, y, qx, qy, dims)
-    # plt.plot(x[:, y0], psi_old[:, y0], label="trapezoid")
-    # print("old:", len(psi_old.mask.nonzero()[0]))
-    # plt.plot(x[:, y0], psi_old[:, y0]-np.min(psi_old[:,y0]), label="old")
-    # plt.plot(y[x0, :], psi_old[x0, :], label="trapezoid")
-    # plt.ylabel("psi")
-    plt.ylabel("q")
-    plt.xlabel("x [mum]")
-    # plt.legend()
+def no_net_charge_current(path, dims, bcs, draft=False):
+    a = dims[0]
+    Teq, dT, dV = bcs
+    fig, ax = plt.subplots(1, 1, figsize=(5, 5))
+    # x, y, T, V = load_data(f"{path}diff-{name(dT, dV)}.npy", _dims, indices=slice(4))
+    data = load_data(f"{path}J-{name(dT, 0)}.npy", _dims, indices=slice(4))
+    x, y, jT = data[0], data[1], data[2:4]
+    jV = load_data(f"{path}J-{name(0, dV)}.npy", _dims, indices=slice(2, 4))
+    jT_flux = np.sum(jT[1, :, 500][x[:, 0] < a])
+    jV_flux = np.sum(jV[1, :, 500][x[:, 0] < a])
+    dV = - jT_flux/jV_flux
+    j = jT + dV * jV
+    print(dV)
+    # temp_stuff = cmap_norm_levels(temp_colors, Teq, dT, 2.5, avT, 1e-4, 10, draft=draft)
+    # density_plot(ax, dims, (x, y, T), cmap=temp_stuff[0], norm=temp_stuff[1], locator=temp_stuff[2])
+    streamlines.solenoidal_streamplot(ax, (x, y, j[0], j[1]), dims, draft=draft)
+    mask = (~get_mask(dims, x, y)).astype(float)
+    ax.contourf(x+a, y, mask, alpha=0.3, cmap="gray")
+    fig.savefig("no_net_charge_current.svg")
 
 
-    # plt.plot(y[x0, :], qx[x0, :])
-    # psi_x, psi_y = np.gradient(psi_old, 0.01)
-    # plt.plot(y[x0, :], -psi_x[x0, :])
-
-    # plt.plot(x[:, y0], qy[:, y0])
-    # plt.plot(x[:, y0], streamlines.rolling_average(variables[3], 10)[:, y0])
-    # plt.plot(x[:, y0], savgol_filter(variables[3], 71, 1)[:, y0], c="k")
-    plt.plot(x[:, y0], variables[3, :, y0], c="r", zorder=5)
-    # plt.plot(x[:, y0], np.gradient(streamlines.rolling_average(variables[3], 10), 0.01)[0][:, y0])
-    # plt.plot(x[:, y0], streamlines.rolling_average(np.gradient(variables[3], 0.01)[0], 10)[:, y0])
-    psi_x, psi_y = np.gradient(psi_old, 0.01)
-    # plt.plot(x[:, y0], psi_y[:, y0])
-    # plt.plot(x[:, y0], streamlines.calculate_q(variables)[0, :, y0])
-
-    # print(f"{np.max(np.abs(psi_new[x0, :]-psi_old[x0, :]))=}")
-    # print(f"{np.max(np.abs(psi_new[:, y0]-psi_old[:, y0]))=}")
-    plt.savefig("psi.png", dpi=600)
+def single_panel(path, dims, bcs, draft=False):
+    a = dims[0]
+    Teq, dT, dV = bcs
+    fig, ax = plt.subplots(1, 1, figsize=(5, 5))
+    x, y, T = load_data(f"{path}{name(dT, dV)}.npy", _dims, indices=slice(3))
+    heat_flux = load_data(f"{path}Q-{name(dT, dV)}.npy", _dims, indices=slice(4))
+    avT = np.average(T[x > a])
+    temp_stuff = cmap_norm_levels(temp_colors, get_cvals(Teq, dT, div_t, avT, delta_t, prefactor_t), draft=draft)
+    density_plot(ax, dims, (x, y, T), cmap=temp_stuff[0], norm=temp_stuff[1], locator=temp_stuff[2])
+    streamlines.solenoidal_streamplot(ax, heat_flux, dims, draft=draft)  # type:ignore
+    print("inv", np.max(T[(x>a) & (y>0)]) - np.min(T[(x>a) & (y<0)]))
+    fig.savefig("single_panel.svg")
 
 
 def main(path, dims, bcs):
-    a = dims[0]
     _, dT, dV = bcs
 
     x, y, T = load_data(f"{path}{name(dT, dV)}.npy", dims, indices=((0, 1, 2),))
-    print("T:", np.count_nonzero(np.isnan(np.ma.compressed(T))))
-    # full_data = load_data(f"{path}{name(dT, dV)}.npy", dims)
-    # full_data[2:] = streamlines.rolling_average(full_data[2:], 10)
-    # qx, qy = streamlines.calculate_q(full_data)
-    # qy = np.ma.masked_invalid(qy)
 
     temp_fig, (cbar_ax, plot_ax) = tunnel_fig_template()
     plot_temp(plot_ax, dims, bcs, (x, y, T), cbar_ax)
 
-    data = load_data(f"{path}Q-{name(dT,dV)}.npy", dims, indices=((0, 1, 10, 11),))
-    assert data.shape[0] == 4
-
-    streamlines.solenoidal_streamplot(plot_ax, data, dims)
+    q_data: Any = load_data(f"{path}Q-{name(dT,dV)}.npy", dims, indices=((0, 1, 10, 11),))
+    streamlines.solenoidal_streamplot(plot_ax, q_data, dims)
     temp_fig.savefig("temperature.pdf")
 
 
 if __name__ == "__main__":
     plt.style.use("michele.mplstyle")
     font_manager.fontManager.addfont("Helvetica.ttf")
-    # heat_flux_profile_vs_voltage("graphiteResults/", 0.025, (-1, 0))
     _dims = (0.5, 1.25, 6, 0.01)
-    _bcs = (70, 0.025, 6)
-    # _bcs = (70, 0, 1)           
-    # debug_integration("graphiteResults/", _dims, _bcs)
-    main("graphiteResults/", _dims, _bcs)
+    _bcs = (70, 12.5, 0)
+    _path = "graphiteResults/"
+    # _path = 
+    # _bcs = (70, 0, 1)
+    # debug_integration(_path, _dims, _bcs)
+    # main(_path, _dims, _bcs)
+    voltage_control_figure(_path, _dims, 70, 0.025, (-6, -2.5, 0, 6), (-6, -3, 0, 3, 6), draft=False, frame=False)
+    # plot_divergence(_bcs, _dims)
+    # vte_vs_dte(_path, _dims, _bcs, draft=False)
+    # single_panel(_path, _dims, _bcs, draft=False)
+    # fig, ax = plt.subplots(1, 1, figsize=(3, 4))
+    # dT = 0.025
+    # inv_dVs = (-6, -3, 0, 3, 6)
+    # datas = [load_data(f"{_path}{name(dT, dV)}.npy", _dims, indices=slice(3)) for dV in inv_dVs]
+    # inversion_plot(ax, _dims, inv_dVs, datas)
+    # fig.savefig("inversion_only.svg", dpi=300)
