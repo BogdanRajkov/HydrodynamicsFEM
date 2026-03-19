@@ -94,11 +94,20 @@ DirichletCondition[{T[x,y]==#Teq+\[Delta]T},ElementMarker==#NoMarkers]}&;
 (*bifluid VTE*)
 DirichletBCs[
 T_?VarQ, Veff_?VarQ, Uph_?VecVarQ, Uel_?VecVarQ,
-\[Delta]T_, \[Delta]V_]:={
+\[Delta]T_, \[Delta]V_, ue0_, up0_]:={
+DirichletCondition[{Uph[x,y]=={0.,0.}, Uel[x,y]=={0.,0.}}, (ElementMarker!=#NoMarkers)&&(ElementMarker!=#NoMarkers-2)],
 DirichletCondition[
-{Uph[x,y][[1]]==0., Uph[x,y][[2]]==0., Uel[x,y][[1]]==0., Uel[x,y][[2]]==0.}, True],
-DirichletCondition[{Veff[x,y]==-\[Delta]V,T[x,y]==#Teq-\[Delta]T},ElementMarker==#NoMarkers-2],
-DirichletCondition[{Veff[x,y]==+\[Delta]V,T[x,y]==#Teq+\[Delta]T},ElementMarker==#NoMarkers]}&;
+  {Veff[x,y]==-\[Delta]V, T[x,y]==#Teq-\[Delta]T,
+  Uph[x,y]=={0., up0},
+  Uel[x,y]=={0., ue0}},
+  ElementMarker==#NoMarkers-2
+],
+DirichletCondition[
+  {Veff[x,y]==+\[Delta]V, T[x,y]==#Teq+\[Delta]T,
+  Uph[x,y]=={0., up0},
+  Uel[x,y]=={0., ue0}},
+  ElementMarker==#NoMarkers
+]}&;
 
 
 defaults[{a_,b_,R_,d_}]:={

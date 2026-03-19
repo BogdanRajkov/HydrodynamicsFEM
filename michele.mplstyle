@@ -1,4 +1,4 @@
-font.size : 10
+font.size : 11
 font.family : "Helvetica"
 #font.sans-serif : "Arial"
 
@@ -6,7 +6,7 @@ font.family : "Helvetica"
 
 text.latex.preamble : \usepackage{siunitx}\sisetup{detect-all}\usepackage{helvet}\usepackage{sansmath}\sansmath
 
-savefig.dpi : 150
+savefig.dpi : 300
 savefig.bbox : "tight"
 #savefig.transparent : True
 
@@ -26,7 +26,7 @@ legend.columnspacing : 1.5
 
 axes.linewidth : 0.5
 axes.axisbelow : False
-axes.prop_cycle: cycler('color', [[172./255., 90./255., 22./255.,1.0], [206./255., 30./255., 65./255.,1.0], [96./255., 172./255., 63./255.,1.0], [48./255., 58./255., 143./255.,1.0], [245./255., 128./255., 32./255.,1.0], [30./255., 165./255., 180./255.,1.0], [0./255., 0./255., 0./255.,1.0]])
+# axes.prop_cycle: cycler('color', [[172./255., 90./255., 22./255.,1.0], [206./255., 30./255., 65./255.,1.0], [96./255., 172./255., 63./255.,1.0], [48./255., 58./255., 143./255.,1.0], [245./255., 128./255., 32./255.,1.0], [30./255., 165./255., 180./255.,1.0], [0./255., 0./255., 0./255.,1.0]])
 
 xtick.minor.visible : True
 ytick.minor.visible : True

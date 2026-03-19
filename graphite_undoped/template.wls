@@ -18,7 +18,7 @@ dir = DirectoryName @ $InputFileName;
 libDirectory = "~/HydrodynamicsFEM/";
 dataDirectory = "../../parameters/" <> name <> "/";
 resultsDirectory = ("~/FEMdata/" <> name <> "/" <>
-    "dT-" <> ToString[\[Delta]T] <> "K-dV-" <> ToString[\[Delta]V] <>  "mV/");
+    "dT-" <> ToString[\[Delta]T] <> "K-dV-" <> ToString[\[Delta]V] <>  "mV-Ue0-" <> ToString[Ue0] <> "-Up0-" <> ToString[Up0] <> "/");
 Print["Directory: " <> dir];
 currTime =  TimeObject[Now];
 Print["Current time:", currTime];
@@ -84,7 +84,7 @@ Print["Since last time: ", TimeObject[Now]-currTime];
 currTime =  TimeObject[Now];
 Print["Current time:", currTime];
 Print[PhononMomentumConservation[T, V, U[Uex, Uey], U[Upx, Upy], SlipFactor]]
-bcs = (DirichletBCs[T, V, U[Uex, Uey], U[Upx, Upy], \[Delta]T, \[Delta]V])[Parameters]
+bcs = (DirichletBCs[T, V, U[Uex, Uey], U[Upx, Upy], \[Delta]T, \[Delta]V, Ue0, Up0])[Parameters]
 solutionVTE = BifluidSolve[{T, V, U[Uex, Uey], U[Upx, Upy]}, bcs, Parameters, mesh, SlipFactor, goal];
 
 

@@ -1,9 +1,9 @@
 #!/bin/bash
 
 # for dV in 0
-for dT in 0.025
+for dT in 12.5
 do
-for dV in 0 -3 3 -6 -2.5 6
+for dV in -6 # 6 3 -3 -6
 do
 
 # adjust the relax.in parameters

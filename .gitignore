@@ -15,9 +15,5 @@ graphite/run-*
 .vscode*
 *nohup*
 *out*
+*json
 
-parameters/graphite/no-lw-reconstruction
-parameters/graphite/reconstruct-linewidths
-parameters/graphite/recon-manually-changed
-parameters/graphite/frankenstein
-parameters/graphite_undoped/lw_recon
