@@ -9,7 +9,7 @@ from typing import Any, Sequence
 
 # from mpl_toolkits.axes_grid1 import Divider, make_axes_locatable
 from postprocessing import \
-    load_data, name, name_w_velocities, calculate_divergence, density_plot, get_mask, add_bar, setup_sketch
+    load_data, name, name_w_velocities, calculate_divergence, density_plot, get_mask, add_bar, setup_sketch, c_red
 import streamlines
 from colorbar import get_cvals, cmap_norm_levels, nested_colorbars
 # import cmocean
@@ -77,6 +77,91 @@ def add_boundary_conditions(ax: axes.Axes, dims: tuple[float, ...], bcs: tuple[f
     # for txt in texts:
     #     scale = desired_width / txt.get_window_extent().width
     #     txt.set_fontsize(txt.get_fontproperties().get_size_in_points() * scale * 0.8)
+
+
+def _tunnel_chamber_outline(a: float, b: float, R: float, d: float, t: float = 0.):
+    """
+    Claude slop:
+    Boundary of the union of an inset rectangle (inset by t on every side)
+    and an inset circle (radius R-t, same centre), in shifted (xp) plotting
+    coordinates. Returns a list of (x, y) arrays: one closed loop if the two
+    inset shapes still share a neck, two separate closed loops if eroding by
+    t has severed the connection.
+    """
+    shift = 2*a + R - d
+    Rc = R - t
+    rx0, rx1 = t, 2*a - t
+    ry0, ry1 = -(b - t), b - t
+    dx = shift - rx1  # distance from the inset rect's right edge to the circle centre
+
+    opening_sq = Rc**2 - dx**2
+    if Rc > 0 and dx > 0 and opening_sq > 0:
+        opening_t = np.sqrt(opening_sq)
+        theta = np.arctan2(opening_t, -dx)
+        thetas = np.linspace(theta, -theta, 200)
+        arc_x = shift + Rc*np.cos(thetas)
+        arc_y = Rc*np.sin(thetas)
+        xs = np.concatenate([[rx0, rx0, rx1], arc_x, [rx1, rx0]])
+        ys = np.concatenate([[ry0, ry1, ry1], arc_y, [ry0, ry0]])
+        return [(xs, ys)]
+    else:
+        # eroded shapes no longer connect: draw as two disjoint outlines
+        rect_x = [rx0, rx0, rx1, rx1, rx0]
+        rect_y = [ry0, ry1, ry1, ry0, ry0]
+        phi = np.linspace(0, 2*np.pi, 200)
+        circ_x = shift + Rc*np.cos(phi)
+        circ_y = Rc*np.sin(phi)
+        return [(rect_x, rect_y), (circ_x, circ_y)]
+
+
+def _clip_to_interior(cx: float, cy: float, r: float, a: float, b: float, R: float, d: float, n: int = 720):
+    """
+    Claude slop:
+    Points of the circle (cx, cy, r) that lie inside the union of the
+    chamber rectangle and tunnel circle (shifted coords), NaN elsewhere so a
+    single ax.plot() call only draws the interior-clipped arcs.
+    """
+    shift = 2*a + R - d
+    phi = np.linspace(0, 2*np.pi, n)
+    x = cx + r*np.cos(phi)
+    y = cy + r*np.sin(phi)
+    inside = (
+        ((0 <= x) & (x <= 2*a) & (-b <= y) & (y <= b)) |
+        ((x - shift)**2 + y**2 <= R**2)
+    )
+    return np.where(inside, x, np.nan), np.where(inside, y, np.nan)
+
+
+def plot_geometry_outline(ax: axes.Axes, dims: tuple[float, ...], inset: float | None = None,
+                           lw_outer: float = 1.5, lw_inner: float = 0.75, label_offset: float | None = None):
+    """
+    Claude slop:
+    Draw the tunnel-chamber outline (dims = (a, b, R, d)) onto ax: the true
+    union boundary in black, a thin inset copy in red, and red arcs (clipped
+    to the geometry's interior) centred on the two points O, O' where the
+    circle and rectangle boundaries meet.
+    """
+    a, b, R, d = dims
+    opening = np.sqrt(R**2 - (R-d)**2)
+    if inset is None:
+        inset = 0.25 * d
+    if label_offset is None:
+        label_offset = 0.03 * R
+
+    for xs, ys in _tunnel_chamber_outline(a, b, R, d, t=0.):
+        ax.plot(xs, ys, color="black", lw=lw_outer, zorder=2)
+    for xs, ys in _tunnel_chamber_outline(a, b, R, d, t=inset):
+        ax.plot(xs, ys, color=c_red, lw=lw_inner, zorder=2)
+
+    O, Op = (2*a, opening), (2*a, -opening)
+    for (cx, cy), label, va in ((O, "O", "bottom"), (Op, "O'", "top")):
+        mx, my = _clip_to_interior(cx, cy, opening, a, b, R, d)
+        ax.plot(mx, my, color=c_red, lw=lw_inner, zorder=2)
+        ax.plot(cx, cy, "o", color="black", ms=2, zorder=3)
+        ax.annotate(label, (cx, cy), (cx + label_offset, cy),
+                    color="black", ha="left", va=va, zorder=3)
+
+    ax.set_aspect("equal")
 
 
 def plot_divergence(bcs, dims):
