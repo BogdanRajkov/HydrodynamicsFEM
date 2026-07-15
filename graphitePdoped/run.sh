@@ -6,11 +6,8 @@ dV=#dV
 Ue0=#Ue0
 Up0=#Up0
 
-R=6
-f=1
-
-dir="dT-$dT-K-dV-$dV-mV-Ue0-$Ue0-Up0-$Up0"
-if [ -d "$dir" ]; then echo "skipping $dir"; continue; fi
+dir="dT-${dT}K-dV-${dV}mV-Ue0-$Ue0-Up0-$Up0"
+if [ -d "$dir" ]; then echo "skipping $dir"; exit; fi
 
 mkdir $dir
 cd $dir
@@ -28,13 +25,13 @@ nice -14 math -script template.wls >& out.log
 
 cd ..
 
-name="dT-${dT}K-dV-${dV}mV-Ue0-${Ue0}-Up0-${Up0}"
-path="/home/br414/FEMdata/graphitePdoped/dT-${dT}K-dV-${dV}mV-Ue0-${Ue0}-Up0-${Up0}/"
+name="graphitePdoped"
+path="/home/br414/FEMdata/${name}/${dir}/"
 suffix="-sparse-linear.npy"
 source ../.venv/bin/activate
 for file in Q J solutions; do python ../csv2npy.py "${path}${file}.csv" 2>&1 > "nohup.${file}" & done
 deactivate
 
-ln -sfn "${path}solutions${suffix}" "../graphitePdopedResults/${name}.npy"
-ln -sfn "${path}Q${suffix}" "../graphitePdopedResults/Q-${name}.npy"
-ln -sfn "${path}J${suffix}" "../graphitePdopedResults/J-${name}.npy"
+ln -sfn "${path}solutions${suffix}" "../${name}Results/${dir}.npy"
+ln -sfn "${path}Q${suffix}" "../${name}Results/Q-${dir}.npy"
+ln -sfn "${path}J${suffix}" "../${name}Results/J-${dir}.npy"

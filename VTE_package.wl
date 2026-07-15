@@ -14,13 +14,14 @@ SetExportDirectory::usage = "Set the directory to which plots are exported.";
 GetBifluidSolve::usage = "Get the function that numerically solves the bifluid VTE.";
 GetVHESolve::usage = "Get the function that numerically solves the VHE.";
 BifluidSolve::usage = "";
+MixedFluidSolve::usage = "";
 VHESolve::usage = "";
 ExportPlot::usage = "";
 ImportBallistic::usage = "";
 AddCorrection::usage = "";
 
 
-Begin["`Private`"];
+Begin["Private`"];
 
 
 
@@ -129,6 +130,8 @@ ChargeConservation[T_?VarQ,Veff_?VarQ]:=-Sum[#\[Sigma][[i,j]]*H[Veff][[i,j]]+(#\
 ChargeConservation[T_?VarQ,Veff_?VarQ,Ue_?VecVarQ, Up_?VecVarQ]:=
 (ChargeConservation[T, Veff]@#
 -Sum[#We[[j,i]]*Sqrt[#U*#G[[i]]]*Grad[Ue[x,y],{x,y}][[i,j]],{i,2},{j,2}])&;
+(*Mixed fluid*)
+ChargeConservation[T_?VarQ,Veff_?VarQ,U_?VecVarQ]:=(ChargeConservation[T, Veff, U, U]@#)&;
 
 
 (* ::Input::Initialization:: *)
@@ -142,6 +145,8 @@ EnergyConservation[T,Veff]@#
 +Sum[#W0e[[j,i]]*Sqrt[#Ctot*#G[[i]]*#Teq]*Grad[Ue[x,y],{x,y}][[i,j]],{i,2},{j,2}]
 +Sum[#W0p[[j,i]]*Sqrt[#Ctot*#A[[i]]*#Teq]*Grad[Up[x,y],{x,y}][[i,j]],{i,2},{j,2}]
 )&;
+(*Mixed fluid*)
+EnergyConservation[T_?VarQ,Veff_?VarQ,U_?VecVarQ]:=(EnergyConservation[T, Veff, U, U]@#)&;
 
 
 (* ::Input::Initialization:: *)
@@ -152,7 +157,8 @@ PhononMomentumConservation[T_?VarQ,Veff_?VarQ,sf_]:={0,0}&;
 (*VHE*)
 PhononMomentumConservation[T_?VarQ,Up_?VecVarQ]:=Table[
 Sum[#W0p[[j,i]]*Sqrt[#Ctot*#A[[i]]/#Teq]*Grad[T[x,y],{x,y}][[j]],{j,2}]
--Sum[#\[Eta]ps[[i,j,k,l]]*H[Up][[j,l,k]],{j,2},{k,2},{l,2}]
+-sf[x,y]*Sum[#\[Eta]psSlip[[i,j,k,l]]*H[Up][[j,l,k]],{j,2},{k,2},{l,2}]
+-Sum[#\[Eta]psNoSlip[[i,j,k,l]]*H[Up][[j,l,k]],{j,2},{k,2},{l,2}]
 +Sum[#Dups[[i,j]]*Sqrt[#A[[i]]*#A[[j]]]*Up[x,y][[i]],{j,2}]
 ,{i,2}]&;
 (*Bifluid*)
@@ -175,13 +181,10 @@ Sum[#W0p[[j,i]]*Sqrt[#Ctot*#A[[i]]/#Teq]*Grad[T[x,y],{x,y}][[j]],{j,2}]
 +Sum[#Dups[[i,j]]*Sqrt[#A[[i]]*#A[[j]]]*Up[x,y][[i]]
 +#Dupd[[i,j]]*Sqrt[#A[[i]]*#G[[j]]]*Ue[x,y][[i]],{j,2}],
 {i,2}]&;
+
 (*Coupled fluid VTE*)
-MomentumConservation[T_?VarQ,Veff_?VarQ,U_?VecVarQ]:=0;
-
-
-(* ::Section::Initialization:: *)
-(*Numerical Solver*)
-MomentumConservation[T_?VarQ,Veff_?VarQ,U_?VecVarQ]:=0;
+MomentumConservation[T_?VarQ,Veff_?VarQ,U_?VecVarQ,sf_]:=
+(ElectronMomentumConservation[T, Veff, U, U, sf]@# + PhononMomentumConservation[T, Veff, U, U, sf]@#)&;
 
 
 (* ::Section::Initialization:: *)
@@ -233,6 +236,49 @@ BifluidSolve[vars_, bcs_, params_, reg_, sf_, goal_] := (
     ]
    );
 
+
+MixedFluidSolve[vars_, bcs_, params_, reg_, sf_, goal_] := (
+   NDSolveValue[
+    {
+     {
+       (EnergyConservation @@ vars)[params],
+       (ChargeConservation @@ vars)[params],
+       (MomentumConservation @@ Append[vars, sf])[params]
+     } == {0, 0, {0, 0}},
+     bcs
+    },
+    FlattenVars[vars], {x, y} \[Element] reg,
+    Method -> {
+      "FiniteElement",
+      "InterpolationOrder" -> InterpolationOrderHelper[vars],
+      "IntegrationOrder" -> 5
+      },
+    AccuracyGoal -> goal,
+    PrecisionGoal -> goal
+    (*,WorkingPrecision -> 2goal*)
+    ]
+   );
+
+VHESolve[vars_, bcs_, params_, reg_, sf_, goal_] := (
+   NDSolveValue[
+    {
+     {
+       (EnergyConservation @@ vars)[params],
+       (PhononMomentumConservation @@ Append[vars, sf])[params]
+     } == {0, {0, 0}},
+     bcs
+    },
+    FlattenVars[vars], {x, y} \[Element] reg,
+    Method -> {
+      "FiniteElement",
+      "InterpolationOrder" -> InterpolationOrderHelper[vars],
+      "IntegrationOrder" -> 5
+      },
+    AccuracyGoal -> goal,
+    PrecisionGoal -> goal
+    (*,WorkingPrecision -> 2goal*)
+    ]
+   );
 
 (* ::Section::Initialization:: *)
 (*Plot Settings*)

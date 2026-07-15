@@ -11,9 +11,11 @@ dV-*
 R-*-f-*
 parameter_sweep/first_run
 parameter_sweep/mesh-check
-graphite/run-*
+graphite*/run-*
 .vscode*
 *nohup*
 *out*
 *json
 
+*NoDu/
+graphite*/mixed-*

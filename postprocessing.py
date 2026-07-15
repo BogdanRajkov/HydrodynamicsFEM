@@ -48,6 +48,10 @@ def name(dT, dV):
     return f"dT-{dT}K-dV-{dV}mV"
 
 
+def name_w_velocities(dT, dV, ue, up):
+    return f"dT-{dT}K-dV-{dV}mV-Ue0-{ue}-Up0-{up}"
+
+
 def load_data(path, dims, indices: Any=slice(None), eps=-2e-3) -> np.ma.MaskedArray[tuple[int, int, int], np.dtype[np.float64]]:
     data = np.moveaxis(np.load(path), -1, 0)
     nvar = data.shape[0] - 2

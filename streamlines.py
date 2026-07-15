@@ -339,10 +339,22 @@ def add_arrowheads(contours: QuadContourSet, x, y, q, dims, arrowlength: float=0
     )
 
 
-def solenoidal_streamplot(ax: axes.Axes, data: Sequence[fieldType], dims: tuple[float, ...], integration_method: Callable[..., np.ma.MaskedArray]=trapezoid_integrate, smooth: bool | int=True, line_scale: float=1, angles=np.array([np.pi, 0, -np.pi])/2, p1=85, nlines: tuple[int, int] = (2, 3), color="black"):
+def solenoidal_streamplot(
+    ax: axes.Axes, 
+    data: Sequence[fieldType], 
+    dims: tuple[float, ...], 
+    integration_method: Callable[..., np.ma.MaskedArray]=trapezoid_integrate, 
+    smooth: bool | int=True, 
+    line_scale: float=1, 
+    angles=np.array([np.pi, 0, -np.pi])/2, 
+    p1=85, 
+    nlines: tuple[int, int] = (2, 3), 
+    color="black"
+):
     x, y, ux, uy = data
     ux, uy = tunnel_chamber_symmetrize(ux, uy)
 
+    # confusingly, bool is instance of int
     if not isinstance(smooth, int):
         raise TypeError
 
@@ -394,9 +406,19 @@ def solenoidal_streamplot(ax: axes.Axes, data: Sequence[fieldType], dims: tuple[
     lvls_chamber = np.linspace(psi[x1_ind, y0_ind], end, nchamber, endpoint=False)
     print("Spacing:", lvls_chamber[1] - lvls_chamber[0])
     if not vortices:
+        # lvls_chamber = np.linspace(psi[100, y0_ind], psi[x1_ind, y0_ind], nchamber + 1, dtype=int)
         lvls_chamber = psi[np.linspace(100, x1_ind, nchamber + 1, dtype=int)[1:], y0_ind]
     lvls_chamber = np.sort(lvls_chamber)
     lvls_tunnel = np.sort(lvls_tunnel)
+
+    # add a few lines that cross into both tunnel and chamber
+    if vortices:
+        lvls_extra = psi[200::100, y0_ind]
+
+    # special case for plotting VHE results which have J = 0
+    # in this case, streamlines are undefined, so we don't draw them
+    if np.all(lvls_tunnel == 0) or np.all(lvls_chamber == 0):
+        return
 
     xp = x + dims[0]
     qset = ax.contour(xp, y, psi, levels=lvls_tunnel, linewidths=line_scale, colors=color, linestyles="solid")

@@ -2,7 +2,7 @@
 
 export MATHEMATICA_USERBASE="~/.Mathematica"
 dT=0.1
-dV=-1
+dV=0
 Ue0=0
 Up0=0
 

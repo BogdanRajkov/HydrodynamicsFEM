@@ -12,7 +12,7 @@ bLength = viscBound/10;
 eLength = R/30;
 goal = 10;
 
-{\[Delta]T,\[Delta]V,suffix}={!dT,!dV,!suffix};
+{\[Delta]T,\[Delta]V}={!dT,!dV};
 
 dir = DirectoryName @ $InputFileName;
 libDirectory = "~/HydrodynamicsFEM/";

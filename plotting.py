@@ -9,7 +9,7 @@ from typing import Any, Sequence
 
 # from mpl_toolkits.axes_grid1 import Divider, make_axes_locatable
 from postprocessing import \
-    load_data, name, calculate_divergence, density_plot, get_mask, add_bar, setup_sketch
+    load_data, name, name_w_velocities, calculate_divergence, density_plot, get_mask, add_bar, setup_sketch
 import streamlines
 from colorbar import get_cvals, cmap_norm_levels, nested_colorbars
 # import cmocean
@@ -162,7 +162,7 @@ def voltage_control_figure(path, dims, Teq, dT, fig_dVs, inv_dVs, draft=False, f
         print(dV)
         
         x, y, T, V = load_data(f"{path}{name(dT, dV)}.npy", dims, indices=slice(4))
-        T1, V1 = load_data(f"{path}{name(dT, 0)}.npy", _dims, indices=((2, 3),))
+        T1, V1 = load_data(f"{path}{name(dT, 0)}.npy", dims, indices=((2, 3),))
         V *= 1000  # change unit from V to mV
         V1 *= 1000  # change unit from V to mV
         avT = np.average(T[x > dims[0]])
@@ -376,7 +376,7 @@ def vte_vs_dte(path, dims, bcs, draft=False):
     # return fig
 
 
-def vte_vs_dte_new(paths, dims, bcs, draft=False, lines=None):
+def vte_vs_dte_new(paths, dims, bcs, draft=False, lines=None, save=True, savepath="figure.png"):
     """
     paths --- list of list, each top-level list contains paths to the three solution files
     """
@@ -419,11 +419,12 @@ def vte_vs_dte_new(paths, dims, bcs, draft=False, lines=None):
         x, y, T, V, qx, qy, jx, jy = datum
         V *= 1000  # change unit from V to mV
 
-        if col == 1:
-            Vmax = np.max(V[(x > 0.5) & (y < 0)])
-            axs[charge_row][1].scatter(x[V == Vmax][0] + 0.5, y[V == Vmax][0], marker="+", color="k")
-            Vmin = np.min(V[(x > 0.5) & (y > 0)])
-            axs[charge_row][1].scatter(x[V == Vmin][0] + 0.5, y[V == Vmin][0], marker="+", color="k")
+        # mark extrema positions
+        # if col == 1:
+        #     Vmax = np.max(V[(x > 0.5) & (y < 0)])
+        #     axs[charge_row][1].scatter(x[V == Vmax][0] + 0.5, y[V == Vmax][0], marker="+", color="k")
+        #     Vmin = np.min(V[(x > 0.5) & (y > 0)])
+        #     axs[charge_row][1].scatter(x[V == Vmin][0] + 0.5, y[V == Vmin][0], marker="+", color="k")
 
         # print("Heat flux:")
         # # "integrate" the flux over the tunnel below and above the chamber
@@ -438,12 +439,12 @@ def vte_vs_dte_new(paths, dims, bcs, draft=False, lines=None):
         avV = np.average(V[x > dims[0]])
         volt_cvals_copy = np.copy(volt_cvals)
         volt_cvals_copy[2:-2] += avV
-        print("voltage gradient flips at:")
-        print(np.min(np.where(V[:,599]>0)))
-        print(np.min(np.where(V[:,600]<0)))
-        print("-"*10)
-        print(col)
-        print(np.min(V[y > 0]))
+        # print("voltage gradient flips at:")
+        # print(np.min(np.where(V[:,599]>0)))
+        # print(np.min(np.where(V[:,600]<0)))
+        # print("-"*10)
+        # print(col)
+        # print(np.min(V[y > 0]))
         temp_stuff = cmap_norm_levels(temp_colors, get_cvals(Teq, max(dT, 0.1), div_t, avT, delta_t, prefactor_t), draft=draft)
         volt_stuff = cmap_norm_levels(volt_colors, volt_cvals_copy, draft=draft)
         # for x, y, z, ux, uy, stuff, row
@@ -505,14 +506,14 @@ def vte_vs_dte_new(paths, dims, bcs, draft=False, lines=None):
     cbar_kwargs["indices"] = ((0, 11), (1, 10))
     nested_colorbars(axs[1][0], 2, volt_colors, volt_cvals, **cbar_kwargs)
 
-    # _row = 1
     # axs[0][1].set_title("$\\mathbf{a})$ DTE, e$^-$ doped", size="medium")
     # axs[0][2].set_title("$\\mathbf{b})$ DTE, h$^+$ doped", size="medium")
     # axs[1][1].set_title("$\\mathbf{c})$ DTE, e$^-$ doped", size="medium")
     # axs[1][2].set_title("$\\mathbf{d})$ DTE, h$^+$ doped", size="medium")
 
-    fig.savefig("vte_vs_dte.svg", dpi=1000)
-    # return fig
+    if save:
+        fig.savefig(savepath, dpi=1000)
+    return fig, axs
 
 
 def vte_only(path, dims, bcs, draft=False):
@@ -640,10 +641,10 @@ def no_net_charge_current(path, dims, bcs, draft=False):
     a = dims[0]
     Teq, dT, dV = bcs
     fig, ax = plt.subplots(1, 1, figsize=(5, 5))
-    # x, y, T, V = load_data(f"{path}diff-{name(dT, dV)}.npy", _dims, indices=slice(4))
-    data = load_data(f"{path}J-{name(dT, 0)}.npy", _dims, indices=slice(4))
+    # x, y, T, V = load_data(f"{path}diff-{name(dT, dV)}.npy", dims, indices=slice(4))
+    data = load_data(f"{path}J-{name(dT, 0)}-Ue0-0-Up0-0.npy", dims, indices=slice(4))
     x, y, jT = data[0], data[1], data[2:4]
-    jV = load_data(f"{path}J-{name(0, dV)}.npy", _dims, indices=slice(2, 4))
+    jV = load_data(f"{path}J-{name(0, dV)}-Ue0-0-Up0-0.npy", dims, indices=slice(2, 4))
     jT_flux = np.sum(jT[1, :, 500][x[:, 0] < a])
     jV_flux = np.sum(jV[1, :, 500][x[:, 0] < a])
     dV = - jT_flux/jV_flux
@@ -654,15 +655,15 @@ def no_net_charge_current(path, dims, bcs, draft=False):
     streamlines.solenoidal_streamplot(ax, (x, y, j[0], j[1]), dims)
     mask = (~get_mask(dims, x, y)).astype(float)
     ax.contourf(x+a, y, mask, alpha=0.3, cmap="gray")
-    fig.savefig("no_net_charge_current.svg")
+    fig.savefig("no_net_charge_current.png")
 
 
 def single_panel(path, dims, bcs, draft=False):
     a = dims[0]
     Teq, dT, dV = bcs
     fig, ax = plt.subplots(1, 1, figsize=(5, 5))
-    x, y, T = load_data(f"{path}{name(dT, dV)}.npy", _dims, indices=slice(3))
-    heat_flux = load_data(f"{path}Q-{name(dT, dV)}.npy", _dims, indices=slice(4))
+    x, y, T = load_data(f"{path}{name(dT, dV)}.npy", dims, indices=slice(3))
+    heat_flux = load_data(f"{path}Q-{name(dT, dV)}.npy", dims, indices=slice(4))
     avT = np.average(T[x > a])
     temp_stuff = cmap_norm_levels(temp_colors, get_cvals(Teq, dT, div_t, avT, delta_t, prefactor_t), draft=draft)
     density_plot(ax, dims, (x, y, T), **temp_stuff)
@@ -750,23 +751,46 @@ def test_mean_value_property(dims, bcs):
     fig.savefig("mean_value.pdf", dpi=600)
 
 
+def single_fluid_vs_bifluid(dims: tuple[float, ...], bcs: tuple[float, ...]):
+    _, dT, dV = bcs
+    VHE = [[f"graphiteVHEResults/{x}dT-{dT}K-U-0.npy" for x in ("", "Q-", "J-")]]
+    single_fluid = [f"{{0}}Results/{x}mixed-{name(dT, dV)}-U0-0.npy" for x in ("", "Q-", "J-")]
+    bifluid = [f"{{0}}Results/{x}{name_w_velocities(dT, dV, 0, 0)}.npy" for x in ("", "Q-", "J-")]
+    # el_doped = [[s.format("graphite") for s in arr] for arr in [bifluid, single_fluid]]
+    hl_doped = [[s.format("graphitePdoped") for s in arr] for arr in [single_fluid, bifluid]]
+    fig, axs = vte_vs_dte_new(hl_doped + VHE, dims, bcs, save=False)
+    # fig, axs = vte_vs_dte_new(VHE, dims, bcs, save=False)
+    
+    # add titles to plots
+    # axs[0][1].set_title("$\\mathbf{a})$ bifluid, e$^-$ doped", size="medium")
+    # axs[0][2].set_title("$\\mathbf{b})$ single fluid, e$^-$ doped", size="medium")
+    axs[0][1].set_title("$\\mathbf{a})$ single fluid VTE, h$^+$ doped", size="medium")
+    axs[0][2].set_title("$\\mathbf{b})$ bifluid VTE, h$^+$ doped", size="medium")
+    axs[0][3].set_title("$\\mathbf{c})$ VHE, undoped", size="medium")
+    
+    for ax in axs[0][1:]:
+        add_boundary_conditions(ax, dims, bcs)
+    
+    for ax in axs[1]:
+        ax.remove()
+    
+    fig.savefig("single-fluid-v2.png", dpi=400)
+
+
 if __name__ == "__main__":
     plt.style.use("michele.mplstyle")
     font_manager.fontManager.addfont("Helvetica.ttf")
     _dims = (0.5, 1.25, 6, 0.01)
-    _bcs = (70, 0.1, -1)
-    dT, dV = 0.1, 0
+    _bcs = (70, 0.1, 0)
+    _dT, _dV = 0.1, 0
     _path = "graphiteResults/"
-    # _path = 
-    # _bcs = (70, 0, 1)
-    # debug_integration(_path, _dims, _bcs)
-    # main(_path, _dims, _bcs)
+    # debug_integration(_path, dims, bcs)
+    # main(_path, dims, bcs)
     # vte_vs_dte("graphiteResults/", _dims, _bcs)
-    # os.system("mv vte_vs_dte.svg vte_vs_dte_el_doped.svg")
-    # vte_vs_dte("graphitePdopedResults/", _dims, _bcs)
-    # os.system("mv vte_vs_dte.svg vte_vs_dte_hole_doped.svg")
-    figure_4(_dims, _bcs, draft=False)
-    # test_mean_value_property(_dims, _bcs)
-    # dte_figure(_dims, _bcs)
-    # vte_only(_path, _dims, _bcs)
-    # voltage_control_figure(_path, _dims, 70, 0.1, (-6, 0, 6), (-6, -3, 0, 3, 6), draft=False, frame=False)
+    # figure_4(_dims, bcs, draft=False)
+    # test_mean_value_property(_dims, bcs)
+    # dte_figure(_dims, bcs)
+    # vte_only(_path, dims, bcs)
+    # voltage_control_figure(_path, dims, 70, 0.1, (-6, 0, 6), (-6, -3, 0, 3, 6), draft=False, frame=False)
+    # no_net_charge_current('graphiteResults/', dims, bcs)
+    single_fluid_vs_bifluid(_dims, _bcs)

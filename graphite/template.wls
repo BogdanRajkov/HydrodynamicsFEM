@@ -84,7 +84,6 @@ Print["Solving VTE."];
 Print["Since last time: ", TimeObject[Now]-currTime];
 currTime =  TimeObject[Now];
 Print["Current time:", currTime];
-Print[PhononMomentumConservation[T, V, U[Uex, Uey], U[Upx, Upy], SlipFactor]]
 bcs = (DirichletBCs[T, V, U[Uex, Uey], U[Upx, Upy], \[Delta]T, \[Delta]V, Ue0, Up0])[Parameters]
 solutionVTE = BifluidSolve[{T, V, U[Uex, Uey], U[Upx, Upy]}, bcs, Parameters, mesh, SlipFactor, goal];
 

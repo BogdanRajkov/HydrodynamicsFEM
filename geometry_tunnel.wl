@@ -75,10 +75,18 @@ If[RegionMember[#,{x,y}],slipLength,1];)&@totalBoundary[a,b,R,d,viscBound]);
 ClearAll[DirichletBCs];
 
 (*mixed fluid VTE*)
-DirichletBCs[T_?VarQ,Veff_?VarQ,U_?VecVarQ,\[Delta]T_?NumericQ,\[Delta]V_?NumericQ]:={
-DirichletCondition[{U[x,y][[1]]==0.,U[x,y][[2]]==0.},True],
-DirichletCondition[{Veff[x,y]==-\[Delta]V,T[x,y]==#Teq-\[Delta]T},ElementMarker==#NoMarkers-2],
-DirichletCondition[{Veff[x,y]==+\[Delta]V,T[x,y]==#Teq+\[Delta]T},ElementMarker==#NoMarkers]}&;
+DirichletBCs[
+T_?VarQ, Veff_?VarQ, U_?VecVarQ,
+\[Delta]T_, \[Delta]V_, u0_]:={
+DirichletCondition[{U[x,y]=={0.,0.}}, (ElementMarker!=#NoMarkers)&&(ElementMarker!=#NoMarkers-2)],
+DirichletCondition[
+  {Veff[x,y]==-\[Delta]V, T[x,y]==#Teq-\[Delta]T, U[x,y]=={0., u0}},
+  ElementMarker==#NoMarkers-2
+],
+DirichletCondition[
+  {Veff[x,y]==+\[Delta]V, T[x,y]==#Teq+\[Delta]T, U[x,y]=={0., u0}},
+  ElementMarker==#NoMarkers
+]}&;
 
 (*diffusive limit*)
 DirichletBCs[T_?VarQ,Veff_?VarQ,\[Delta]T_?NumericQ,\[Delta]V_?NumericQ]:={
