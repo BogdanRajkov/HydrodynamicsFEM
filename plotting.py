@@ -4,7 +4,8 @@ import matplotlib as mpl
 import matplotlib.pyplot as plt
 from matplotlib import axes, ticker, figure, text
 from matplotlib import font_manager
-from matplotlib.patches import Rectangle
+from matplotlib.patches import Rectangle, PathPatch, Arc
+from matplotlib.path import Path
 from typing import Any, Sequence
 
 # from mpl_toolkits.axes_grid1 import Divider, make_axes_locatable
@@ -81,84 +82,120 @@ def add_boundary_conditions(ax: axes.Axes, dims: tuple[float, ...], bcs: tuple[f
 
 def _tunnel_chamber_outline(a: float, b: float, R: float, d: float, t: float = 0.):
     """
-    Claude slop:
-    Boundary of the union of an inset rectangle (inset by t on every side)
-    and an inset circle (radius R-t, same centre), in shifted (xp) plotting
-    coordinates. Returns a list of (x, y) arrays: one closed loop if the two
-    inset shapes still share a neck, two separate closed loops if eroding by
-    t has severed the connection.
+    Rectangle vertices and chamber-arc parameters for the union of an inset
+    rectangle (inset by t on every side) and an inset circle (radius R-t,
+    same centre), in shifted (xp) plotting coordinates. Returns
+    (verts, arc): verts is a list of (x, y) tuples for a Path from near-O,
+    around the four rectangle corners, to near-O'; arc is
+    (center, diameter, theta1_deg, theta2_deg) for a matplotlib Arc from
+    near-O to near-O' the other way, through the tunnel bore. Kept as two
+    separate primitives -- rather than one path mixing straight and curved
+    segments -- because matplotlib renders a visible join artifact where a
+    straight segment meets a curve at a sharp angle. At t=0 the two meet
+    exactly at O and O'; for t>0 the shared vertex at each of O, O' splits
+    into two points straddling the original, with the rectangle path
+    visiting both and the Arc's angle derived from the same split point.
     """
     shift = 2*a + R - d
     Rc = R - t
     rx0, rx1 = t, 2*a - t
     ry0, ry1 = -(b - t), b - t
-    dx = shift - rx1  # distance from the inset rect's right edge to the circle centre
+    opening = np.sqrt(R**2 - (R - d)**2)
+    xO, yO = 2*a, opening
 
-    opening_sq = Rc**2 - dx**2
-    if Rc > 0 and dx > 0 and opening_sq > 0:
-        opening_t = np.sqrt(opening_sq)
-        theta = np.arctan2(opening_t, -dx)
-        thetas = np.linspace(theta, -theta, 200)
-        arc_x = shift + Rc*np.cos(thetas)
-        arc_y = Rc*np.sin(thetas)
-        xs = np.concatenate([[rx0, rx0, rx1], arc_x, [rx1, rx0]])
-        ys = np.concatenate([[ry0, ry1, ry1], arc_y, [ry0, ry0]])
-        return [(xs, ys)]
-    else:
-        # eroded shapes no longer connect: draw as two disjoint outlines
-        rect_x = [rx0, rx0, rx1, rx1, rx0]
-        rect_y = [ry0, ry1, ry1, ry0, ry0]
-        phi = np.linspace(0, 2*np.pi, 200)
-        circ_x = shift + Rc*np.cos(phi)
-        circ_y = Rc*np.sin(phi)
-        return [(rect_x, rect_y), (circ_x, circ_y)]
+    verts = [
+        (xO + t, yO - t), (xO - t, yO - t), 
+        (rx1, ry1), (rx0, ry1), 
+        (rx0, ry0), (rx1, ry0), 
+        (xO - t, -(yO - t)), (xO + t, -(yO - t))
+    ]
+    if t == 0.:
+        verts = verts[1:-1]
+
+    theta = np.arctan2(yO - t, (xO + t) - shift)
+    arc = ((shift, 0.), 2*Rc, np.degrees(-theta), np.degrees(theta))
+    return verts, arc
 
 
-def _clip_to_interior(cx: float, cy: float, r: float, a: float, b: float, R: float, d: float, n: int = 720):
+def _interior_arcs(cx: float, cy: float, r: float, a: float, b: float, R: float, d: float):
     """
-    Claude slop:
-    Points of the circle (cx, cy, r) that lie inside the union of the
-    chamber rectangle and tunnel circle (shifted coords), NaN elsewhere so a
-    single ax.plot() call only draws the interior-clipped arcs.
+    Angular ranges (theta1, theta2 in degrees, for a matplotlib Arc centred
+    at (cx, cy) with radius r) covering the portion(s) of that circle lying
+    inside the chamber+tunnel union -- the exact crossing angles, replacing
+    a NaN-masked numerical sample. (cx, cy) is assumed to sit on the
+    rectangle's right edge x=2a, as O and O' do, with r small enough that
+    the circle only crosses that edge and not the rectangle's other three
+    -- true for any physically-realistic tunnel neck.
     """
     shift = 2*a + R - d
-    phi = np.linspace(0, 2*np.pi, n)
-    x = cx + r*np.cos(phi)
-    y = cy + r*np.sin(phi)
-    inside = (
-        ((0 <= x) & (x <= 2*a) & (-b <= y) & (y <= b)) |
-        ((x - shift)**2 + y**2 <= R**2)
-    )
-    return np.where(inside, x, np.nan), np.where(inside, y, np.nan)
+    dx, dy = shift - cx, -cy
+    dist = np.hypot(dx, dy)
+    a_ = (dist**2 + r**2 - R**2) / (2*dist)
+    h = np.sqrt(max(r**2 - a_**2, 0.))
+    mx, my = cx + a_*dx/dist, cy + a_*dy/dist
+    ux, uy = -dy/dist, dx/dist
+    crossings = [np.arctan2(my + s*h*uy - cy, mx + s*h*ux - cx) for s in (1., -1.)]
+
+    cands = sorted(th % (2*np.pi) for th in (*crossings, np.pi/2, -np.pi/2))
+    n = len(cands)
+    seq = cands + [c + 2*np.pi for c in cands] + [cands[0] + 4*np.pi]
+
+    def inside(th0, th1):
+        mid = (th0 + th1) / 2
+        x, y = cx + r*np.cos(mid), cy + r*np.sin(mid)
+        return (0 <= x <= 2*a and -b <= y <= b) or ((x - shift)**2 + y**2 <= R**2)
+
+    flags = [inside(seq[i], seq[i+1]) for i in range(2*n)]
+    if all(flags[:n]):
+        return [(np.degrees(cands[0]), np.degrees(cands[0]) + 360.)]
+
+    start = next(i for i in range(n) if not flags[i])
+    arcs, cur = [], None
+    for k in range(start, start + n + 1):
+        if flags[k] and cur is None:
+            cur = seq[k]
+        if not flags[k] and cur is not None:
+            arcs.append((np.degrees(cur), np.degrees(seq[k])))
+            cur = None
+    return arcs
 
 
 def plot_geometry_outline(ax: axes.Axes, dims: tuple[float, ...], inset: float | None = None,
                            lw_outer: float = 1.5, lw_inner: float = 0.75, label_offset: float | None = None):
     """
-    Claude slop:
     Draw the tunnel-chamber outline (dims = (a, b, R, d)) onto ax: the true
     union boundary in black, a thin inset copy in red, and red arcs (clipped
     to the geometry's interior) centred on the two points O, O' where the
-    circle and rectangle boundaries meet.
+    circle and rectangle boundaries meet. Everything is drawn with Path,
+    PathPatch and Arc patches rather than ax.plot, so no two differently-
+    shaped segments (straight vs curved) ever share a line join.
     """
     a, b, R, d = dims
     opening = np.sqrt(R**2 - (R-d)**2)
     if inset is None:
-        inset = 0.25 * d
+        inset = d/2
     if label_offset is None:
-        label_offset = 0.03 * R
+        label_offset = 0.04 * R
 
-    for xs, ys in _tunnel_chamber_outline(a, b, R, d, t=0.):
-        ax.plot(xs, ys, color="black", lw=lw_outer, zorder=2)
-    for xs, ys in _tunnel_chamber_outline(a, b, R, d, t=inset):
-        ax.plot(xs, ys, color=c_red, lw=lw_inner, zorder=2)
+    line_offset = (lw_inner + lw_outer)/72
+
+    def add_outline(a_, b_, R_, d_, t_, color, lw):
+        verts, (arc_c, arc_d, th1, th2) = _tunnel_chamber_outline(a_, b_, R_, d_, t_)
+        ax.add_patch(PathPatch(Path(verts), fill=False, edgecolor=color, lw=lw, zorder=2))
+        ax.add_patch(Arc(arc_c, arc_d, arc_d, theta1=th1, theta2=th2, color=color, lw=lw, zorder=2))
+
+    add_outline(a, b, R, d, 0., "black", lw_outer)
+    add_outline(a, b, R, d, line_offset, c_red, lw_inner)
 
     O, Op = (2*a, opening), (2*a, -opening)
     for (cx, cy), label, va in ((O, "O", "bottom"), (Op, "O'", "top")):
-        mx, my = _clip_to_interior(cx, cy, opening, a, b, R, d)
-        ax.plot(mx, my, color=c_red, lw=lw_inner, zorder=2)
-        ax.plot(cx, cy, "o", color="black", ms=2, zorder=3)
-        ax.annotate(label, (cx, cy), (cx + label_offset, cy),
+        for th1, th2 in _interior_arcs(cx, cy, opening, a, b, R, d):
+            ax.add_patch(
+                Arc((cx, cy), 2*opening, 2*opening, theta1=th1, theta2=th2,
+                color=c_red, lw=lw_inner, zorder=1)
+            )
+        ax.plot(cx, cy, "o", color="black", ms=1, zorder=3)
+        ax.annotate(label, (cx, cy), (cx + label_offset, cy + label_offset * np.sign(cy)),
                     color="black", ha="left", va=va, zorder=3)
 
     ax.set_aspect("equal")
@@ -878,4 +915,6 @@ if __name__ == "__main__":
     # vte_only(_path, dims, bcs)
     # voltage_control_figure(_path, dims, 70, 0.1, (-6, 0, 6), (-6, -3, 0, 3, 6), draft=False, frame=False)
     # no_net_charge_current('graphiteResults/', dims, bcs)
-    single_fluid_vs_bifluid(_dims, _bcs)
+    # single_fluid_vs_bifluid(_dims, _bcs)
+    plot_geometry_outline(plt.gca(), _dims)
+    plt.savefig("geometry_outline.png", dpi=300)
