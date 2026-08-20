@@ -17,5 +17,5 @@ graphite*/run-*
 *out*
 *json
 
-*NoDu/
 graphite*/mixed-*
+graphiteWeakElDoped/

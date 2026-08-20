@@ -6,7 +6,8 @@
 
 name = "graphite";
 dims={0.5, 1.25, 6, 0.01};
-viscBound=0.005;
+viscBound=0.1;
+(*viscBound=0.005;*)
 bLength = viscBound/5;
 {a,b,R,d}=dims;
 eLength = R/50;

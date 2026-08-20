@@ -742,7 +742,7 @@ def vte_only(path, dims, bcs, draft=False):
     cbar_kwargs["indices"] = ((0, 7), (1, 6))
     nested_colorbars(axs[1][0], 2, volt_colors, volt_cvals_copy, **cbar_kwargs)
 
-    fig.savefig("vte_only.svg", dpi=1000)
+    fig.savefig("vte_only.png", dpi=500)
 
 
 def heat_flux_profile_vs_voltage(path, dims, dT, dVs):
@@ -878,17 +878,20 @@ def single_fluid_vs_bifluid(dims: tuple[float, ...], bcs: tuple[float, ...]):
     VHE = [[f"graphiteVHEResults/{x}dT-{dT}K-U-0.npy" for x in ("", "Q-", "J-")]]
     single_fluid = [f"{{0}}Results/{x}mixed-{name(dT, dV)}-U0-0.npy" for x in ("", "Q-", "J-")]
     bifluid = [f"{{0}}Results/{x}{name_w_velocities(dT, dV, 0, 0)}.npy" for x in ("", "Q-", "J-")]
-    # el_doped = [[s.format("graphite") for s in arr] for arr in [bifluid, single_fluid]]
+    el_doped = [[s.format("graphiteWeakElDoped") for s in arr] for arr in [single_fluid, bifluid]]
     hl_doped = [[s.format("graphitePdoped") for s in arr] for arr in [single_fluid, bifluid]]
-    fig, axs = vte_vs_dte_new(hl_doped + VHE, dims, bcs, save=False)
+    paths = [el_doped[0], hl_doped[0], el_doped[1], hl_doped[1]] + VHE
+    fig, axs = vte_vs_dte_new(paths, dims, bcs, save=False)
     # fig, axs = vte_vs_dte_new(VHE, dims, bcs, save=False)
     
     # add titles to plots
     # axs[0][1].set_title("$\\mathbf{a})$ bifluid, e$^-$ doped", size="medium")
     # axs[0][2].set_title("$\\mathbf{b})$ single fluid, e$^-$ doped", size="medium")
-    axs[0][1].set_title("$\\mathbf{a})$ single fluid VTE, h$^+$ doped", size="medium")
-    axs[0][2].set_title("$\\mathbf{b})$ bifluid VTE, h$^+$ doped", size="medium")
-    axs[0][3].set_title("$\\mathbf{c})$ VHE, undoped", size="medium")
+    axs[0][1].set_title("$\\mathbf{a})$ single fluid VTE, e$^-$ doped", size="medium")
+    axs[0][2].set_title("$\\mathbf{b})$ single fluid VTE, h$^+$ doped", size="medium")
+    axs[0][3].set_title("$\\mathbf{c})$ bifluid VTE, e$^-$ doped", size="medium")
+    axs[0][4].set_title("$\\mathbf{d})$ bifluid VTE, h$^+$ doped", size="medium")
+    axs[0][5].set_title("$\\mathbf{e})$ VHE, undoped", size="medium")
     
     for ax in axs[0][1:]:
         add_boundary_conditions(ax, dims, bcs)
@@ -896,25 +899,23 @@ def single_fluid_vs_bifluid(dims: tuple[float, ...], bcs: tuple[float, ...]):
     for ax in axs[1]:
         ax.remove()
     
-    fig.savefig("single-fluid-v2.png", dpi=400)
+    fig.savefig("single-fluid-v3.png", dpi=400)
 
 
 if __name__ == "__main__":
     plt.style.use("michele.mplstyle")
     font_manager.fontManager.addfont("Helvetica.ttf")
     _dims = (0.5, 1.25, 6, 0.01)
-    _bcs = (70, 0.1, 0)
+    _bcs = (70, 0.1, -1)
     _dT, _dV = 0.1, 0
     _path = "graphiteResults/"
-    # debug_integration(_path, dims, bcs)
-    # main(_path, dims, bcs)
+    # debug_integration(_path, dims, _bcs)
+    # main(_path, dims, _bcs)
     # vte_vs_dte("graphiteResults/", _dims, _bcs)
-    # figure_4(_dims, bcs, draft=False)
-    # test_mean_value_property(_dims, bcs)
-    # dte_figure(_dims, bcs)
-    # vte_only(_path, dims, bcs)
+    # figure_4(_dims, _bcs, draft=False)
+    # test_mean_value_property(_dims, _bcs)
+    # dte_figure(_dims, _bcs)
+    vte_only(_path, _dims, _bcs)
     # voltage_control_figure(_path, dims, 70, 0.1, (-6, 0, 6), (-6, -3, 0, 3, 6), draft=False, frame=False)
-    # no_net_charge_current('graphiteResults/', dims, bcs)
+    # no_net_charge_current('graphiteResults/', dims, _bcs)
     # single_fluid_vs_bifluid(_dims, _bcs)
-    plot_geometry_outline(plt.gca(), _dims)
-    plt.savefig("geometry_outline.png", dpi=300)
