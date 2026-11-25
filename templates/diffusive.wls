@@ -4,21 +4,20 @@
 (* ::Title:: *)
 (*Steady-state solution of the viscous thermoelectric equations*)
 
-name = "graphite_undoped";
+name = "@RUN_NAME@";
 dims={0.5, 1.25, 6, 0.01};
-viscBound=0.01;
-bLength = viscBound/10;
+viscBound=0.1;
+bLength = viscBound/5;
 {a,b,R,d}=dims;
 eLength = R/30;
 goal = 10;
 
-{\[Delta]T,\[Delta]V,suffix}={!dT,!dV,!suffix};
+{\[Delta]T,\[Delta]V}={!dT,!dV};
 
 dir = DirectoryName @ $InputFileName;
-libDirectory = "~/HydrodynamicsFEM/";
-dataDirectory = "../../parameters/" <> name <> "/";
-resultsDirectory = ("~/FEMdata/" <> name <> "Diffusive/" <>
-    "dT-" <> ToString[\[Delta]T] <> "K-dV-" <> ToString[\[Delta]V] <>  "mV/");
+libDirectory = "@ROOT@/";
+dataDirectory = "../parameters/";
+resultsDirectory = "~/FEMdata/@RUN_PATH@/!caseDir/";
 Print["Directory: " <> dir];
 currTime =  TimeObject[Now];
 Print["Current time:", currTime];

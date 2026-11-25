@@ -16,7 +16,7 @@ goal = 10;
 
 dir = DirectoryName @ $InputFileName;
 libDirectory = "~/HydrodynamicsFEM/";
-dataDirectory = "../parameters/" <> name <> "/";
+dataDirectory = "parameters/";
 resultsDirectory = ("~/FEMdata/" <> name <> "/" <>
     "mixed-dT-" <> ToString[\[Delta]T] <> "K-dV-" <> ToString[\[Delta]V] <>  "mV-U0-" <> ToString[Ubc] <> "/");
 Print["Directory: " <> dir];

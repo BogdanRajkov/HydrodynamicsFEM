@@ -203,7 +203,7 @@ def plot_geometry_outline(ax: axes.Axes, dims: tuple[float, ...], inset: float |
 
 def plot_divergence(bcs, dims):
     _, dT, dV = bcs
-    x, y, qx, qy = load_data(f"./graphiteResults/J-{name(dT, dV)}.npy", dims, indices=slice(4))
+    x, y, qx, qy = load_data(f"./graphite/strongElDoped/results/J-{name(dT, dV)}.npy", dims, indices=slice(4))
     div = calculate_divergence(x, y, qx, qy)
     
     fig, ax = plt.subplots(1, 1)
@@ -797,8 +797,8 @@ def single_panel(path, dims, bcs, draft=False):
 def figure_4(dims, bcs, draft=False):
     Teq, dT, dV = bcs
     ue, up = 0, 0
-    dirs = ["graphiteResults", "graphitePdopedResults", "graphiteResults"]
-    # dirs = ["graphiteResults"]
+    dirs = ["graphite/strongElDoped/results", "graphite/weakHoleDoped/results", "graphite/strongElDoped/results"]
+    # dirs = ["graphite/strongElDoped/results"]
     suffix = f"dT-{dT}K-dV-{dV}mV-Ue0-{ue}-Up0-{up}.npy"
     diff_suffix = f"dT-{dT}K-dV-{dV}mV.npy"
     paths = [
@@ -812,7 +812,7 @@ def figure_4(dims, bcs, draft=False):
 
 def dte_figure(dims, bcs, draft=False):
     _, dT, dV = bcs
-    dirs = ["graphiteResults", "graphitePdopedResults"]
+    dirs = ["graphite/strongElDoped/results", "graphite/weakHoleDoped/results"]
     diff_suffix = f"dT-{dT}K-dV-{dV}mV.npy"
     paths = [
         [f"{dirs[0]}/diff-{diff_suffix}", f"{dirs[0]}/Qdiff-{diff_suffix}", f"{dirs[0]}/Jdiff-{diff_suffix}"],
@@ -829,7 +829,7 @@ def test_mean_value_property(dims, bcs):
     ])/255
 
     _, dT, dV = bcs
-    dirs = ["graphiteResults", "graphiteResults"]
+    dirs = ["graphite/strongElDoped/results", "graphite/strongElDoped/results"]
     suffix = f"dT-{dT}K-dV-{dV}mV-Ue0-0-Up0-0.npy"
     diff_suffix = f"dT-{dT}K-dV-{dV}mV.npy"
     calcs = [
@@ -875,11 +875,11 @@ def test_mean_value_property(dims, bcs):
 
 def single_fluid_vs_bifluid(dims: tuple[float, ...], bcs: tuple[float, ...]):
     _, dT, dV = bcs
-    VHE = [[f"graphiteVHEResults/{x}dT-{dT}K-U-0.npy" for x in ("", "Q-", "J-")]]
-    single_fluid = [f"{{0}}Results/{x}mixed-{name(dT, dV)}-U0-0.npy" for x in ("", "Q-", "J-")]
-    bifluid = [f"{{0}}Results/{x}{name_w_velocities(dT, dV, 0, 0)}.npy" for x in ("", "Q-", "J-")]
-    el_doped = [[s.format("graphiteWeakElDoped") for s in arr] for arr in [single_fluid, bifluid]]
-    hl_doped = [[s.format("graphitePdoped") for s in arr] for arr in [single_fluid, bifluid]]
+    VHE = [[f"graphiteVHE/results/{x}dT-{dT}K-U-0.npy" for x in ("", "Q-", "J-")]]
+    single_fluid = [f"{{0}}/results/{x}mixed-{name(dT, dV)}-U0-0.npy" for x in ("", "Q-", "J-")]
+    bifluid = [f"{{0}}/results/{x}{name_w_velocities(dT, dV, 0, 0)}.npy" for x in ("", "Q-", "J-")]
+    el_doped = [[s.format("graphite/weakElDoped") for s in arr] for arr in [single_fluid, bifluid]]
+    hl_doped = [[s.format("graphite/weakHoleDoped") for s in arr] for arr in [single_fluid, bifluid]]
     paths = [el_doped[0], hl_doped[0], el_doped[1], hl_doped[1]] + VHE
     fig, axs = vte_vs_dte_new(paths, dims, bcs, save=False)
     # fig, axs = vte_vs_dte_new(VHE, dims, bcs, save=False)
@@ -908,14 +908,14 @@ if __name__ == "__main__":
     _dims = (0.5, 1.25, 6, 0.01)
     _bcs = (70, 0.1, -1)
     _dT, _dV = 0.1, 0
-    _path = "graphiteResults/"
+    _path = "graphite/strongElDoped/results/"
     # debug_integration(_path, dims, _bcs)
     # main(_path, dims, _bcs)
-    # vte_vs_dte("graphiteResults/", _dims, _bcs)
+    # vte_vs_dte("graphite/strongElDoped/results/", _dims, _bcs)
     # figure_4(_dims, _bcs, draft=False)
     # test_mean_value_property(_dims, _bcs)
     # dte_figure(_dims, _bcs)
     vte_only(_path, _dims, _bcs)
     # voltage_control_figure(_path, dims, 70, 0.1, (-6, 0, 6), (-6, -3, 0, 3, 6), draft=False, frame=False)
-    # no_net_charge_current('graphiteResults/', dims, _bcs)
+    # no_net_charge_current('graphite/strongElDoped/results/', dims, _bcs)
     # single_fluid_vs_bifluid(_dims, _bcs)
