@@ -339,6 +339,57 @@ def add_arrowheads(contours: QuadContourSet, x, y, q, dims, arrowlength: float=0
     )
 
 
+def _small_vortex_levels(xs, psi0, ext_indices, dims, nlines, max_width=1.0, arc_reach=0.85, loop_reach=0.9):
+    """
+    Streamline levels for a vortex that does not fill the chamber, or None if it does.
+
+    psi0 is psi along the chamber axis (y = 0) and xs the matching x coordinates.
+    The vortex is the region around the extremum of psi (at index ext) that is bounded by the
+    contour through the wall, psi_wall. Its width along the axis is the distance between the
+    wall and the point left of the extremum where psi falls back to psi_wall. It counts as
+    small if this width is below max_width * R.
+
+    Levelling the streamlines evenly in psi crowds them around the vortex centre, because
+    psi is quadratic there and the vortex is a weak ripple on an otherwise flat psi.
+    Instead, the levels are chosen so that the widths of the loops along the axis (from
+    their left to their right crossing) are evenly spaced between zero and the full vortex
+    width (the outermost reaching loop_reach of it), which keeps the loops evenly spaced and
+    spreads them over the whole vortex.
+
+    In the rest of the chamber psi is almost flat, so a further nlines levels are taken at
+    psi evenly spaced in x from the tunnel mouth to arc_reach (a fraction) of the way to the
+    left edge of the vortex. These are arcs leaving the mouth and spreading over the left half
+    of the chamber. Pushing arc_reach towards 1 closes the gap to the vortex loops, but the
+    outermost arc then flattens against the chamber wall.
+    """
+    a, _, R, _ = dims
+    psi0 = np.ma.masked_invalid(psi0)
+    ext = ext_indices[np.argmax(np.abs(psi0[ext_indices]))]
+    valid = (~np.ma.getmaskarray(psi0)).nonzero()[0]
+    wall = valid[-1]
+    sign = np.sign(psi0[ext])
+    # sign * psi rises from the tunnel to the extremum (made strictly increasing for interpolation)
+    rise = np.maximum.accumulate(sign * psi0[:ext + 1].filled(-np.inf))
+    left = np.searchsorted(rise, sign * psi0[wall], side="right") - 1
+    width = xs[wall] - xs[max(left, 0)]
+    print(f"Vortex: centre x = {xs[ext]:.2f}, width = {width:.2f}, R = {R}")
+    if width >= max_width * R:
+        return None
+
+    # loop through the point i right of the extremum: its width, and the level it sits at
+    right = np.arange(ext, wall + 1)
+    first = np.nonzero(np.isfinite(rise))[0][0]
+    x_left = np.interp(sign * psi0[right], rise[first:], xs[first:ext + 1])
+    widths = xs[right] - x_left
+    targets = loop_reach * width * np.arange(1, nlines + 1) / nlines
+    idx = right[np.argmin(np.abs(widths[:, np.newaxis] - targets), axis=0)]
+    mouth = np.searchsorted(xs, a)
+    # the arcs end a little short of the vortex edge: further out the contours hug the chamber wall
+    x_arcs = np.linspace(xs[mouth], xs[mouth] + arc_reach * (xs[left] - xs[mouth]), nlines + 1)[1:]
+    idx_left = np.searchsorted(xs, x_arcs)
+    return np.sort(np.concatenate((psi0[idx], psi0[idx_left])))
+
+
 def solenoidal_streamplot(
     ax: axes.Axes, 
     data: Sequence[fieldType], 
@@ -399,13 +450,16 @@ def solenoidal_streamplot(
 
     ntunnel, nchamber = nlines
     lvls_tunnel = np.linspace(psi[x1_ind, y0_ind], psi[0, y0_ind], ntunnel+1, endpoint=False)[1:]
+    small_vortex_lvls = _small_vortex_levels(x[:, y0_ind], psi[:, y0_ind], ext_indices, dims, nchamber) if vortices else None
     if vortices:
         end = np.min(psi[:, y0_ind]) if psi[x1_ind, y0_ind] < 0 else np.max(psi[:, y0_ind])
     else:
         end = lvls_tunnel[0]
     lvls_chamber = np.linspace(psi[x1_ind, y0_ind], end, nchamber, endpoint=False)
     print("Spacing:", lvls_chamber[1] - lvls_chamber[0])
-    if not vortices:
+    if small_vortex_lvls is not None:
+        lvls_chamber = small_vortex_lvls
+    elif not vortices:
         # lvls_chamber = np.linspace(psi[100, y0_ind], psi[x1_ind, y0_ind], nchamber + 1, dtype=int)
         lvls_chamber = psi[np.linspace(100, x1_ind, nchamber + 1, dtype=int)[1:], y0_ind]
     lvls_chamber = np.sort(lvls_chamber)
