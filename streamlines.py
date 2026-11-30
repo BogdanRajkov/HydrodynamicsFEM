@@ -465,10 +465,6 @@ def solenoidal_streamplot(
     lvls_chamber = np.sort(lvls_chamber)
     lvls_tunnel = np.sort(lvls_tunnel)
 
-    # add a few lines that cross into both tunnel and chamber
-    if vortices:
-        lvls_extra = psi[200::100, y0_ind]
-
     # special case for plotting VHE results which have J = 0
     # in this case, streamlines are undefined, so we don't draw them
     if np.all(lvls_tunnel == 0) or np.all(lvls_chamber == 0):
@@ -484,14 +480,16 @@ def solenoidal_streamplot(
 
 
 def test():
-    dims = (None, ) * 4
+    # toy geometry: a=0 and a chamber of radius 10 centred on the origin (2a+R-d = 0),
+    # so add_arrowheads' device masking keeps every arrow in the [0, 3]^2 test square
+    dims = (0, 0, 10, 10)
     t = np.linspace(0, 3)
-    x, y = np.meshgrid(t, t)
+    x, y = np.meshgrid(t, t, indexing="ij")  # "ij" so vec_field has shape (nx, ny, 2)
     z = x**2 + y**2
     vec_field = np.stack((-y, x), axis=-1)
     qset = plt.contour(x, y, z, levels=np.linspace(0.5, 4, 8)**2)
     plt.contourf(x, y, z)
-    add_arrowheads(qset, t, t, dims, vec_field)
+    add_arrowheads(qset, t, t, vec_field, dims, angles=np.array([np.pi/4]))
     plt.colorbar()
     plt.savefig("test.png", dpi=500)
     return qset

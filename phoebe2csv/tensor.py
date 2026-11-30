@@ -71,7 +71,7 @@ class Tensor(Generic[Rank, Dimension]):
 
         self.components = np.array(components)
         self.components *= conversion_factor
-        assert self.rank == len(self.components.shape)
+        assert self.rank == len(self.components.shape), f"Tensor {self.name} has declared rank {self.rank}, but components have shape {self.components.shape}"
         self.adjust_no_dimensions()
 
     def adjust_no_dimensions(self):
