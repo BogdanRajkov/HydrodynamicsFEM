@@ -17,19 +17,16 @@ case "$kind" in
         [ $# -eq 5 ] || usage
         Ue0=$4; Up0=$5
         dir="bifluid-dT-${dT}K-dV-${dV}mV-Ue0-${Ue0}-Up0-${Up0}"
-        link="dT-${dT}K-dV-${dV}mV-Ue0-${Ue0}-Up0-${Up0}"
-        prefixes=("" "Q-" "J-");;
+        link="dT-${dT}K-dV-${dV}mV-Ue0-${Ue0}-Up0-${Up0}";;
     diffusive)
         [ $# -eq 3 ] || usage
         dir="diffusive-dT-${dT}K-dV-${dV}mV"
-        link="dT-${dT}K-dV-${dV}mV"
-        prefixes=("diff-" "Qdiff-" "Jdiff-");;
+        link="diff-dT-${dT}K-dV-${dV}mV";;
     mixed)
         [ $# -eq 4 ] || usage
         U0=$4
         dir="mixed-dT-${dT}K-dV-${dV}mV-U0-${U0}"
-        link="$dir"
-        prefixes=("" "Q-" "J-");;
+        link="$dir";;
     *) usage;;
 esac
 
@@ -61,6 +58,8 @@ done
 wait
 deactivate
 
+# results/ links: main solution, then heat (Q-) and charge (J-) fluxes; link carries the kind prefix
+prefixes=("" "Q-" "J-")
 mkdir -p results
 i=0
 for f in solutions Q J; do

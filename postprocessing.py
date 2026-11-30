@@ -1,17 +1,17 @@
-import numpy as np
-from scipy.ndimage import distance_transform_edt
-import matplotlib.pyplot as plt
-from matplotlib import axes, cm, colors, ticker, text
-from matplotlib.contour import QuadContourSet
-from matplotlib.patches import Rectangle, Circle
-from typing import Any
+"""
+Data loading and analysis for the FEM results: masks, file names, loading
+solutions, and derived quantities. No figure styling lives here; drawing
+building blocks are in panels.py.
+"""
+import os
+from dataclasses import dataclass
+from typing import Any, cast
 
-c_red, c_green, c_blue, c_yellow = np.array([
-        [206,  30,  65],
-        [ 96, 172,  63],
-        [ 26,  97, 191],
-        [255, 213,  79]
-    ])/255
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib import colors
+from scipy.ndimage import distance_transform_edt
+
 
 def in_rect(xs: np.ndarray, ys: np.ndarray, p1: tuple[float, float], p2: tuple[float, float], eps=0.):
     return (p1[0]-eps <= xs) & (xs <= p2[0]+eps) & (p1[1]-eps <= ys) & (ys <= p2[1]+eps)
@@ -42,14 +42,6 @@ def save_mask(dims):
     ax.set_aspect("equal")
     ax.axis("off")
     plt.savefig("mask.svg", dpi=500)
-
-
-def name(dT, dV):
-    return f"dT-{dT}K-dV-{dV}mV"
-
-
-def name_w_velocities(dT, dV, ue, up):
-    return f"dT-{dT}K-dV-{dV}mV-Ue0-{ue}-Up0-{up}"
 
 
 def load_data(path, dims, indices: Any=slice(None), eps=-2e-3) -> np.ma.MaskedArray[tuple[int, int, int], np.dtype[np.float64]]:
@@ -92,47 +84,77 @@ def fill_nan_with_closest(arr: np.ma.masked_array):
     return arr[tuple(indices)]
 
 
-def setup_sketch(plot_ax: axes.Axes, dims, probe_dims):
-    a, b, R, d = dims
-    shift = 2 * a + R - d
-    viscB = 0.02 * R
-    yp = (R**2 - (shift - 2*a)**2)**0.5
-    ends = 2*a
-    
-    xc, yc, rc = probe_dims
+# file-name prefix of each kind of calculation; the Q and J files add "Q-" / "J-" in front
+KIND_PREFIX = {"bifluid": "", "diffusive": "diff-", "mixed": "mixed-"}
 
-    sig1  = Circle((shift, 0), R,       color=c_green)
-    circ  = Circle((shift, 0), R-viscB, color=c_yellow)
-    probe = Circle((xc,   yc), rc,      facecolor="none", edgecolor="black", zorder=3)
-    sig2    = Rectangle((0,-b),       2*a,         2*b, color=c_green)
-    rect    = Rectangle((viscB,-b), 2*(a-viscB), 2*b, color=c_yellow)
-    opening = Rectangle((a,-3*yp/4), 2*a, 3/2*yp, color=c_yellow)
-    up      = Rectangle((0,b),        2*a, ends, color=c_blue)
-    down    = Rectangle((0,-b-ends),  2*a, ends, color=c_red)
-    for patch in sig1, sig2, probe, circ, rect, up, down, opening:
-        plot_ax.add_patch(patch)
 
-    plot_ax.set_xlim((-viscB, shift+R+viscB))
-    plot_ax.set_ylim((-R*1.01, R*1.01))
+def _stem(kind, dT, dV, ue=None, up=None, u0=None) -> str:
+    if kind not in KIND_PREFIX:
+        raise ValueError(f"unknown kind {kind!r}; expected one of {tuple(KIND_PREFIX)}")
+    if kind != "bifluid" and (ue is not None or up is not None):
+        raise ValueError("ue/up only apply to bifluid solutions")
+    if kind != "mixed" and u0 is not None:
+        raise ValueError("u0 only applies to mixed solutions")
+    stem = f"{KIND_PREFIX[kind]}dT-{dT}K-dV-{dV}mV"
+    if kind == "bifluid" and (ue is not None or up is not None):
+        stem += f"-Ue0-{ue}-Up0-{up}"
+    elif kind == "mixed":
+        stem += f"-U0-{0 if u0 is None else u0}"
+    return stem
 
-    plot_ax.tick_params(which="both", top=False, right=False)
-    plot_ax.tick_params(which="minor", bottom=False, left=False)
 
-    plot_ax.spines["left"].set_position("zero")
-    # plot_ax.spines['left'].set_position(('outward', 0))
-    plot_ax.spines["bottom"].set_position("center")
-    plot_ax.spines["right"].set_visible(False)
-    plot_ax.spines["top"].set_visible(False)
-    
-    plot_ax.annotate("$x\\ [\\mathrm{\\mu m}]$", (9, 0.7))
-    plot_ax.annotate("$y\\ [\\mathrm{\\mu m}]$", (0.5, 5.5))
-    # plot_ax.annotate("C", (xc, yc), (2, 2), arrowprops={})
-    plot_ax.annotate("probe", (xc+rc*3**0.5/2, yc+rc/2), (4, 2.5), arrowprops={"width": 0.4, "headwidth": 3, "color": "k", "headlength": 3})
-    plot_ax.scatter(xc, yc, marker="x", s=10, color="k", linewidths=1)
+def solution_files(run_dir, kind, dT, dV, ue=None, up=None, u0=None) -> tuple[str, str, str]:
+    """
+    Paths of the (main, Q, J) files of one solution in run_dir.
+    kind is "bifluid", "diffusive" or "mixed". ue/up are the bifluid inflow velocities
+    (omit both for the older links without a velocity suffix); u0 is the mixed one (default 0).
+    """
+    stem = _stem(kind, dT, dV, ue, up, u0)
+    return tuple(os.path.join(run_dir+"/results/", f"{prefix}{stem}.npy") for prefix in ("", "Q-", "J-"))  # type: ignore
 
-    plot_ax.set_aspect(1)
-    plot_ax.set_xticks(np.arange(2, 14, 2))
-    plot_ax.set_yticks(np.arange(-6, 8, 2))
+
+@dataclass
+class Solution:
+    """One solution on the (x, y) grid: temperature T [K], voltage V [mV], heat flux q and charge current j."""
+    x: np.ma.MaskedArray
+    y: np.ma.MaskedArray
+    T: np.ma.MaskedArray
+    V: np.ma.MaskedArray
+    qx: np.ma.MaskedArray
+    qy: np.ma.MaskedArray
+    jx: np.ma.MaskedArray
+    jy: np.ma.MaskedArray
+
+
+def _unpack(arr: np.ma.MaskedArray) -> tuple[np.ma.MaskedArray, ...]:
+    """Split the first axis into MaskedArrays (iterating a MaskedArray is typed as plain ndarray)."""
+    return tuple(cast(np.ma.MaskedArray, a) for a in arr)
+
+
+def load_solution(files, dims) -> Solution:
+    """Load a solution from its (main, Q, J) files, e.g. from solution_files(). V is converted to mV."""
+    main, heat, charge = files
+    x, y, T, V = _unpack(load_data(main, dims, indices=slice(4)))
+    qx, qy = _unpack(load_data(heat, dims, indices=slice(2, 4)))
+    jx, jy = _unpack(load_data(charge, dims, indices=slice(2, 4)))
+    return Solution(x, y, T, V * 1000, qx, qy, jx, jy)
+
+
+def chamber_mean(x, z, a):
+    """Average of the field z over the chamber (x > a)."""
+    return np.average(z[x > a])
+
+
+def temperature_inversion(x, y, T, a):
+    """Hottest point above the axis minus the coldest point below it, in the chamber (x > a), in the units of T."""
+    return np.max(T[(x > a) & (y > 0)]) - np.min(T[(x > a) & (y < 0)])
+
+
+def print_inversion(label, x, y, T, a):
+    """Print the temperature inversion in mK and return it."""
+    inversion = temperature_inversion(x, y, T, a) * 1000
+    print(f"{label}: inversion = {inversion:.3f} mK")
+    return inversion
 
 
 def symmetrize_scalar(z, z_av):
@@ -193,86 +215,3 @@ def calculate_inversion(xy, Ts, point):
     out["average+std"] = np.array(out["average+std"])
 
     return out
-
-
-def density_plot(plot_ax: axes.Axes, dims, data, cbar_ax: axes.Axes | None=None, **kwargs):
-    x, y, z = data
-
-    if "levels" not in kwargs.keys():
-        kwargs["levels"] = 999
-
-    xp = x + dims[0]
-    contours = plot_ax.contourf(xp, y, z, zorder=-2, **kwargs)
-    # contours = plot_ax.contourf(xp, y, z, zorder=-2, **kwargs)
-    plot_ax.set_rasterization_zorder(-1)
-    plot_ax.patch.set_facecolor("none")
-    plot_ax.set_aspect("equal")
-
-    if cbar_ax is not None:
-        if "cmap" in kwargs.keys() and "norm" in kwargs.keys():
-            plt.colorbar(cm.ScalarMappable(kwargs["norm"], kwargs["cmap"]), cax=cbar_ax)
-        else:
-            plt.colorbar(contours, cax=cbar_ax)
-        cbar_ax.yaxis.set_ticks_position("left")
-
-    for axis in (plot_ax.xaxis, plot_ax.yaxis):
-        axis.set_major_locator(ticker.MultipleLocator(4))
-        axis.set_minor_locator(ticker.MultipleLocator(1))
-    plot_ax.set_xlabel("x (μm)")
-    plot_ax.set_ylabel("y (μm)")
-
-    return contours
-
-
-def add_boundary_conditions(ax: axes.Axes, dims: tuple[float, ...], bcs: tuple[float, ...], clr: tuple[str, str] | str="black", bg: tuple[float, float]=(0, 1)):
-    a, b, R, _ = dims
-    (Teq, dT, dV) = bcs
-    contours = None
-
-    if type(clr) is str:
-        clr = (clr, clr)
-
-    # find a filled QuadContourSet in ax
-    for coll in ax.collections:
-        if isinstance(coll, QuadContourSet) and len(coll.get_facecolor())> 0:
-            contours = coll
-    if contours is None:
-        raise RuntimeError("add_boundary_conditions must be called after contourf!")
-    top_bg, bottom_bg = contours.colorizer.to_rgba(np.array(bg), norm=False)
-
-    ref_rect = Rectangle((-a, b), 2*a, a)
-    ax.add_artist(ref_rect)
-
-    ct = "{0} K\n{1} mV"
-    cb = "{1} mV\n{0} K"
-    # t = "{0}K"
-    # v = "{1}mV"
-    # text = "{1} mV"
-    # xpos, ypos = dims[0], b + 0.2
-    xpos, ypos = 0, R-0.5
-    kwargs: dict[str, Any] = {"fontweight": "bold", "ha": "left", "size": "medium"}
-    top_kwargs: dict[str, Any] = {"va": "top", "c": clr[0]}  # , "backgroundcolor": top_bg}
-    bot_kwargs: dict[str, Any] = {"va": "bottom", "c": clr[1]}  # , "backgroundcolor": bottom_bg}
-    texts: list[text.Text] = []
-    texts += [ax.text(xpos,  ypos,  ct.format(Teq-dT, -dV), **(kwargs | top_kwargs))]
-    texts += [ax.text(xpos, -ypos,  cb.format(Teq+dT, +dV), **(kwargs | bot_kwargs))]
-    # texts += [ax.text(xpos,  ypos + 1,  t.format(Teq-dT, -dV), **(kwargs | top_kwargs))]
-    # texts += [ax.text(xpos, -ypos,      t.format(Teq+dT, +dV), **(kwargs | bot_kwargs))]
-    # texts += [ax.text(xpos,  ypos,      v.format(Teq-dT, -dV), **(kwargs | top_kwargs))]
-    # texts += [ax.text(xpos, -ypos - 1,  v.format(Teq+dT, +dV), **(kwargs | bot_kwargs))]
-    # fig = ax.get_figure(root=True)
-    # assert fig is not None
-    # fig.draw_without_rendering()
-    # desired_width = ref_rect.get_window_extent().width
-    ref_rect.remove()
-    # for txt in texts:
-    #     scale = desired_width / txt.get_window_extent().width
-    #     txt.set_fontsize(txt.get_fontproperties().get_size_in_points() * scale * 0.8)
-
-
-def add_bar(ax: axes.Axes, dims: tuple[float,...]):
-    ax.set_clip_on(False)
-    a, b, R, d = dims
-    x, y, length = 2*(a+R)-d-0.2, a-R, 2
-    ax.hlines(y, x-length, x, linewidth=2, color="k")
-    ax.annotate(f"{length} μm", (x, y-0.3), ha="right", va="top")  # , size="x-small")
