@@ -8,8 +8,11 @@ from typing import Any, Literal
 
 import numpy as np
 
-import tensor
 from tensor import Dimension, Tensor
+import tensor
+import ballistic_corrections
+
+from scipy.constants import e as eV
 
 jsonDict = dict[str, Any]
 
@@ -18,6 +21,8 @@ Scalar = Tensor[Literal[0], Any]
 Vector = Tensor[Literal[1], Any]
 Tij = Tensor[Literal[2], Any]
 Tijkl = Tensor[Literal[4], Any]
+
+length_units = {"m": 1, "mm": 1e-3, "mum":1e-6, "um": 1e-6, "µm": 1e-6, "nm": 1e-9}
 
 
 def parse_input_file(path: str) -> dict[str, Any]:
@@ -29,19 +34,17 @@ def parse_input_file(path: str) -> dict[str, Any]:
         "transport_coefficients",
         "real_space_coefficients",
         "viscosity",
-        # "bandstructure",
         "electron_bandstructure",
         "phonon_bandstructure"
     ]
     option_names = [
         "dimension",
-        "electron_only",
-        "phonon_only",
-        # "symmetrised",
-        "bifluid",
+        "momentum",
         "isotropic",
-        "outdir"
+        "outdir",
+        "is_dense"
     ]
+    numeric_names = ["sample_size"]
     with open(path, "r") as file:
         lines = file.readlines()
 
@@ -50,15 +53,19 @@ def parse_input_file(path: str) -> dict[str, Any]:
         words = line.split()
         if len(words) == 0:
             continue
-        elif len(words) == 2:
-            name, value = words
+        # elif len(words) == 2:
+        #     name, value = words
         elif len(words) == 3 and words[1] == "=":
             name, _, value = words
+        elif len(words) == 4 and words[1] == "=":
+            name, _, value, unit = words
+            value = value, unit
         else:
             raise ValueError(f"Parser confused by line {line}.")
 
-        if name not in filenames + option_names:
+        if name not in filenames + option_names + numeric_names:
             raise ValueError(f"Unknown argument {name}.")
+        
         out[name] = value
 
     for filename in filenames:
@@ -72,7 +79,7 @@ def parse_input_file(path: str) -> dict[str, Any]:
             path = out[option]
             assert path[0] == path[-1] and path[0] in ("'", '"')
             out[option] = path[1:-1]
-        elif option in ("electron_only", "phonon_only", "isotropic", "bifluid"):
+        elif option in ("isotropic", "momentum", "is_dense"):
             value = out[option]
             if value in ("True", "true", "T"):
                 out[option] = True
@@ -80,6 +87,12 @@ def parse_input_file(path: str) -> dict[str, Any]:
                 out[option] = False
         elif option in ("dimension"):
             out[option] = int(out[option])
+        elif option in ("sample_size"):
+            value, unit = out[option]
+            out[option] = float(value)
+            if unit not in length_units.keys():
+                raise ValueError("Unknown unit!")
+            out[option] *= length_units[unit]
         else:
             raise RuntimeError(f"Bogdan forgot to parse {option}!")
 
@@ -94,7 +107,7 @@ def parse_input_file(path: str) -> dict[str, Any]:
     return out
 
 
-def parse_command_line_arguments(name: str) -> dict[str, str]:
+def parse_command_line_arguments(name: str) -> dict[str, Any]:
     parser = argparse.ArgumentParser(
         prog="Phoebe2"+name,
         description=(
@@ -103,18 +116,7 @@ def parse_command_line_arguments(name: str) -> dict[str, str]:
         ),
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    parser.add_argument(
-        "--phonon-only",
-        action="store_true",
-        help="Output coefficients corresponding to phonon transport only.",
-    )
-    parser.add_argument(
-        "--electron-only",
-        action="store_true",
-        help="Output coefficients corresponding to electron transport only.",
-    )
     parser.add_argument("input_file", help="Path to the file containing paths to JSON files.")
-    parser.add_argument("--bifluid", action="store_true", help="Parse for bifluid calculation.")
     # parser.add_argument(
     #     "--symmetrised",
     #     action="store_true",
@@ -124,6 +126,11 @@ def parse_command_line_arguments(name: str) -> dict[str, str]:
         "--isotropic",
         action="store_true",
         help="Reduce all tensors to isotropic form before saving them.",
+    )
+    parser.add_argument(
+        "--momentum",
+        action="store_true",
+        help="Load momentum contributions to transport coefficients, used for hydrodynamic calculations.",
     )
     parser.add_argument(
         "-d",
@@ -152,8 +159,11 @@ def load_json_file(filename: str) -> jsonDict:
 
 
 def bifluid_coefficients(
-    no_dim: Dimension, phoebe: dict[str, jsonDict]
+    no_dim: Dimension, phoebe: dict[str, jsonDict], kind: str
 ) -> dict[str, Tensor[Any, Dimension]]:
+    if kind not in ("electron", "phonon", "cross"):
+        raise ValueError("Argument kind has to be one of 'electron', 'phonon', or 'cross'!")
+
     transport_coefficients: dict[str, Tensor] = {}
 
     transport_coefficients["temperature"] = Tensor(0, None, "K")
@@ -161,91 +171,80 @@ def bifluid_coefficients(
         phoebe["transport"], "temperatures", "temperatureUnit"
     )
 
-    transport_coefficients["seebeckCoefficient"] = Tensor(2, no_dim, unit="V / K")
-    transport_coefficients["seebeckCoefficient"].load_from_jsonDict(
-        phoebe["transport"],
-        "totalSeebeckCoefficient",
-        "seebeckCoefficientUnit",
-        "muV / K",
-        1e-6,
-    )
-
-    transport_coefficients["thermalConductivity"] = Tensor(
+    kappa_name = {"electron": "electronic", "phonon": "phonon", "cross": "crossElPh"}
+    # kappa_name = {"electron": "electron", "phonon": "phonon", "cross": "cross"}
+    transport_coefficients[kind + "ThermalConductivity"] = Tensor(
         rank=2, dimension=no_dim, unit="W / m / K"
     )
-    transport_coefficients["thermalConductivity"].load_from_jsonDict(
-        phoebe["transport"], "totalThermalConductivity", "thermalConductivityUnit"
+    transport_coefficients[kind + "ThermalConductivity"].load_from_jsonDict(
+        phoebe["transport"], kappa_name[kind] + "ThermalConductivity", "thermalConductivityUnit"
     )
 
-    transport_coefficients["electricalConductivity"] = Tensor(2, no_dim, unit="S / m")
-    transport_coefficients["electricalConductivity"].load_from_jsonDict(
+    total_sigma = Tensor(2, no_dim, unit="S / m")
+    total_sigma.load_from_jsonDict(
         phoebe["transport"], "totalElectricalConductivity", "electricalConductivityUnit"
     )
 
-    transport_coefficients["electronViscosity"] = Tensor(rank=4, dimension=no_dim, unit="Pa s")
-    transport_coefficients["electronViscosity"].load_from_jsonDict(
-        phoebe["viscosity"], "electronViscosity", "viscosityUnit"
+    if kind != "phonon":
+        seebeck_name = {"electron": "selfEl", "cross": "crossElPh"}
+        # seebeck_name = {"electron": "electron", "cross": "cross"}
+        seebeck = Tensor(2, no_dim, unit="V / K")
+        seebeck.load_from_jsonDict(
+            phoebe["transport"],
+            seebeck_name[kind] + "SeebeckCoefficient",
+            "seebeckCoefficientUnit",
+            "muV / K",
+            1e-6,
+        )
+
+        transport_coefficients[kind + "SigmaS"] = Tensor(2, no_dim, unit="A / m / K")
+        transport_coefficients[kind + "SigmaS"].components = \
+            np.matmul(total_sigma.components, seebeck.components)
+
+    viscosity_name = {"electron": "electron", "phonon": "phonon", "cross": "drag"}
+    # viscosity_name = {"electron": "electron", "phonon": "phonon", "cross": "cross"}
+    transport_coefficients[kind + "Viscosity"] = Tensor(rank=4, dimension=no_dim, unit="Pa s")
+    transport_coefficients[kind + "Viscosity"].load_from_jsonDict(
+        phoebe["viscosity"], viscosity_name[kind] + "Viscosity", "viscosityUnit"
     )
 
-    transport_coefficients["phononViscosity"] = Tensor(rank=4, dimension=no_dim, unit="Pa s")
-    transport_coefficients["phononViscosity"].load_from_jsonDict(
-        phoebe["viscosity"], "phononViscosity", "viscosityUnit"
-    )
-
-    transport_coefficients["dragViscosity"] = Tensor(rank=4, dimension=no_dim, unit="Pa s")
-    transport_coefficients["dragViscosity"].load_from_jsonDict(
-        phoebe["viscosity"], "dragViscosity", "viscosityUnit"
-    )
-
-    transport_coefficients["electronMomentumDissipationRate"] = Tensor(
+    du_name = {"electron": "electronDu", "phonon": "phononDu", "cross": "crossDuEl"}
+    # du_name = {"electron": "electronDu", "phonon": "phononDu", "cross": "crossDu"}
+    transport_coefficients[kind + "MomentumDissipationRate"] = Tensor(
         rank=2, dimension=no_dim, unit="s^{-1}"
     )
-    transport_coefficients["electronMomentumDissipationRate"].load_from_jsonDict(
-        phoebe["realSpace"], "electronDu", "DuUnit", "fs^{-1}", 1e15
+    transport_coefficients[kind + "MomentumDissipationRate"].load_from_jsonDict(
+        phoebe["realSpace"], du_name[kind], "DuUnit", "fs^{-1}", 1e15
     )
 
-    transport_coefficients["phononMomentumDissipationRate"] = Tensor(
-        rank=2, dimension=no_dim, unit="s^{-1}"
-    )
-    transport_coefficients["phononMomentumDissipationRate"].load_from_jsonDict(
-        phoebe["realSpace"], "phononDu", "DuUnit", "fs^{-1}", 1e15
-    )
+    if kind != "cross":
+        name = "Ai" if kind == "phonon" else "Gi"
+        
+        transport_coefficients[kind + "SpecificMomentum"] = Tensor(1, no_dim, unit="kg/m/(mum)^2")
+        transport_coefficients[kind + "SpecificMomentum"].load_from_jsonDict(
+            phoebe["realSpace"], name, name + "Unit", "pg/(mum)^3", 1e-9
+        )
 
-    transport_coefficients["dragMomentumDissipationRate"] = Tensor(
-        rank=2, dimension=no_dim, unit="s^{-1}"
-    )
-    transport_coefficients["dragMomentumDissipationRate"].load_from_jsonDict(
-        phoebe["realSpace"], "crossDuEl", "DuUnit", "fs^{-1}", 1e15
-    )
+        transport_coefficients[kind + "EnergyVelocityTensor"] = Tensor(2, no_dim, "m/s")
+        transport_coefficients[kind + "EnergyVelocityTensor"].load_from_jsonDict(
+            phoebe["realSpace"], kind + "Wji0", "wUnit"
+        )
 
-    transport_coefficients["phononSpecificMomentum"] = Tensor(1, no_dim, unit="kg/m/(mum)^2")
-    transport_coefficients["phononSpecificMomentum"].load_from_jsonDict(
-        phoebe["realSpace"], "Ai", "AiUnit", "pg/(mum)^3", 1e-9
-    )
+    if kind == "electron":
+        transport_coefficients[kind + "ElectricalConductivity"] = Tensor(2, no_dim, unit="S / m")
+        transport_coefficients[kind + "ElectricalConductivity"].load_from_jsonDict(
+            phoebe["transport"], "totalElectricalConductivity", "electricalConductivityUnit"
+        )
 
-    transport_coefficients["electronSpecificMomentum"] = Tensor(1, no_dim, unit="kg/m/(mum)^2")
-    transport_coefficients["electronSpecificMomentum"].load_from_jsonDict(
-        phoebe["realSpace"], "Gi", "GiUnit", "pg/(mum)^3", 1e-9
-    )
+        transport_coefficients["chargeVelocityTensor"] = Tensor(2, no_dim, "m/s")
+        transport_coefficients["chargeVelocityTensor"].load_from_jsonDict(
+            phoebe["realSpace"], "Wjie", "wUnit"
+        )
 
-    transport_coefficients["chargeVelocityTensor"] = Tensor(2, no_dim, "m/s")
-    transport_coefficients["chargeVelocityTensor"].load_from_jsonDict(
-        phoebe["realSpace"], "Wjie", "wUnit"
-    )
-
-    transport_coefficients["phononEnergyVelocityTensor"] = Tensor(2, no_dim, "m/s")
-    transport_coefficients["phononEnergyVelocityTensor"].load_from_jsonDict(
-        phoebe["realSpace"], "phononWji0", "wUnit"
-    )
-
-    transport_coefficients["electronEnergyVelocityTensor"] = Tensor(2, no_dim, "m/s")
-    transport_coefficients["electronEnergyVelocityTensor"].load_from_jsonDict(
-        phoebe["realSpace"], "electronWji0", "wUnit"
-    )
-
+    # normalisation constants
     transport_coefficients["U"] = Tensor(0, None, "Coulomb$^2$/(m$^3$*J)")
     transport_coefficients["U"].load_from_jsonDict(
-        phoebe["realSpace"], "U", "UUnit", "Coulomb$^2$/(m$^3$*eV)", 1 / 1.602176487e-19
+        phoebe["realSpace"], "U", "UUnit", "Coulomb$^2$/(m$^3$*eV)", 1 / eV
     )
 
     electronSpecificHeat: Scalar = Tensor(0, None, "J / K / m^3")
@@ -266,78 +265,10 @@ def bifluid_coefficients(
     return transport_coefficients
 
 
-def coupled_coefficients(
+def momentum_contributions(
     no_dim: Dimension, phoebe: dict[str, jsonDict]
 ) -> dict[str, Tensor[Any, Dimension]]:
     transport_coefficients: dict[str, Tensor] = {}
-
-    transport_coefficients["temperature"] = Tensor(0, None, "K")
-    transport_coefficients["temperature"].load_from_jsonDict(
-        phoebe["transport"], "temperatures", "temperatureUnit"
-    )
-
-    transport_coefficients["seebeckCoefficient"] = Tensor(2, no_dim, unit="V / K")
-    transport_coefficients["seebeckCoefficient"].load_from_jsonDict(
-        phoebe["transport"],
-        "totalSeebeckCoefficient",
-        "seebeckCoefficientUnit",
-        "muV / K",
-        1e-6,
-    )
-
-    transport_coefficients["thermalConductivity"] = Tensor(
-        rank=2, dimension=no_dim, unit="W / m / K"
-    )
-    transport_coefficients["thermalConductivity"].load_from_jsonDict(
-        phoebe["transport"], "totalThermalConductivity", "thermalConductivityUnit"
-    )
-
-    transport_coefficients["electricalConductivity"] = Tensor(2, no_dim, unit="S / m")
-    transport_coefficients["electricalConductivity"].load_from_jsonDict(
-        phoebe["transport"], "totalElectricalConductivity", "electricalConductivityUnit"
-    )
-
-    transport_coefficients["viscosity"] = Tensor(rank=4, dimension=no_dim, unit="Pa s")
-    transport_coefficients["viscosity"].load_from_jsonDict(
-        phoebe["viscosity"], "totalViscosity", "viscosityUnit"
-    )
-
-    transport_coefficients["momentumDissipationRate"] = Tensor(
-        rank=2, dimension=no_dim, unit="s^{-1}"
-    )
-    transport_coefficients["momentumDissipationRate"].load_from_jsonDict(
-        phoebe["realSpace"], "Du", "DuUnit", "fs^{-1}", 1e15
-    )
-
-    phononSpecificMomentum: Vector = Tensor(1, no_dim, unit="kg/m/(mum)^2")
-    phononSpecificMomentum.load_from_jsonDict(
-        phoebe["realSpace"], "Ai", "AiUnit", "pg/(mum)^3", 1e-9
-    )
-
-    electronSpecificMomentum: Vector = Tensor(1, no_dim, unit="kg/m/(mum)^2")
-    electronSpecificMomentum.load_from_jsonDict(
-        phoebe["realSpace"], "Gi", "GiUnit", "pg/(mum)^3", 1e-9
-    )
-
-    transport_coefficients["specificMomentum"] = Tensor(1, no_dim, unit="kg/m/(mum)^2")
-    transport_coefficients["specificMomentum"].components = (
-        electronSpecificMomentum.components + phononSpecificMomentum.components
-    )
-
-    transport_coefficients["chargeVelocityTensor"] = Tensor(2, no_dim, "m/s")
-    transport_coefficients["chargeVelocityTensor"].load_from_jsonDict(
-        phoebe["realSpace"], "Wjie", "wUnit"
-    )
-
-    transport_coefficients["energyVelocityTensor"] = Tensor(2, no_dim, "m/s")
-    transport_coefficients["energyVelocityTensor"].load_from_jsonDict(
-        phoebe["realSpace"], "Wji0", "wUnit"
-    )
-
-    transport_coefficients["U"] = Tensor(0, None, "Coulomb$^2$/(m$^3$*J)")
-    transport_coefficients["U"].load_from_jsonDict(
-        phoebe["realSpace"], "U", "UUnit", "Coulomb$^2$/(m$^3$*eV)", 1 / 1.602176487e-19
-    )
 
     electronSpecificHeat: Scalar = Tensor(0, None, "J / K / m^3")
     electronSpecificHeat.load_from_jsonDict(
@@ -349,84 +280,60 @@ def coupled_coefficients(
         phoebe["realSpace"], "phononSpecificHeat", "specificHeatUnit"
     )
 
-    transport_coefficients["specificHeat"] = Tensor(0, None, "J / K / m^3")
-    transport_coefficients["specificHeat"].components = (
+    specHeat = (
         phononSpecificHeat.components + electronSpecificHeat.components
     )
+    wjie = Tensor(2, no_dim, unit="K")
+    wjie.load_from_jsonDict(phoebe["realSpace"], "Wjie", "temperatureUnit")
+    ewji0 = Tensor(2, no_dim, unit="K")
+    ewji0.load_from_jsonDict(phoebe["realSpace"], "electronWji0", "temperatureUnit")
+    pwji0 = Tensor(2, no_dim, unit="K")
+    pwji0.load_from_jsonDict(phoebe["realSpace"], "phononWji0", "temperatureUnit")
+    eDu = Tensor(2, no_dim, unit="s^{-1}")
+    eDu.load_from_jsonDict(phoebe["realSpace"], "electronDu", "DuUnit", "fs^{-1}", 1e15)
+    pDu = Tensor(2, no_dim, unit="s^{-1}")
+    pDu.load_from_jsonDict(phoebe["realSpace"], "phononDu", "DuUnit", "fs^{-1}", 1e15)
 
-    return transport_coefficients
+    transport_coefficients["electronSigmaS"] = Tensor(2, no_dim, unit="A / m / K")
+    # transport_coefficients["electronSigmaS"].load_from_jsonDict(
+    #     phoebe["realSpace"],
+    #     "momentumSigmaS",
+    #     "temperatureUnit",  # dirty hack, need Jenny's help
+    #     "K",
+    #     1e-6,
+    # )
+    momSeebeck = Tensor(2, no_dim, unit="V / K")
+    momSeebeck.load_from_jsonDict(
+        phoebe["realSpace"], "momentumSeebeck", "seebeckCoefficientUnit", "muV / K", 1e-6
+    )
+    momSigma = Tensor(2, no_dim, unit="S / m")
+    momSigma.load_from_jsonDict(
+        phoebe["realSpace"], "momentumElectricalConductivity", "electricalConductivityUnit"
+    )
+    transport_coefficients["electronSigmaS"].components = \
+        momSigma.components @ momSeebeck.components
 
+    transport_coefficients["electronThermalConductivity"] = Tensor(
+        rank=2, dimension=no_dim, unit="K"
+    )
+    transport_coefficients["electronThermalConductivity"].components = \
+        specHeat * ewji0.components @ np.linalg.inv(eDu.components) @ ewji0.components
 
-def electron_only() -> dict[str, Tensor]:
-    raise NotImplementedError
+    transport_coefficients["phononThermalConductivity"] = Tensor(
+        rank=2, dimension=no_dim, unit="K"
+    )
+    transport_coefficients["phononThermalConductivity"].components = \
+        specHeat * pwji0.components @ np.linalg.inv(pDu.components) @ pwji0.components
 
-
-def phonon_only(
-    no_dim: Dimension, phoebe: dict[str, jsonDict]
-) -> dict[str, Tensor[Any, Dimension]]:
-    assert isinstance(no_dim, int)
-    transport_coefficients: dict[str, Tensor] = {}
-
-    transport_coefficients["temperature"] = Tensor(0, None, "K")
-    transport_coefficients["temperature"].load_from_jsonDict(
-        phoebe["transport"], "temperatures", "temperatureUnit"
+    transport_coefficients["electronElectricalConductivity"] = Tensor(
+        rank=2, dimension=no_dim, unit="K"
+    )
+    transport_coefficients["electronElectricalConductivity"].load_from_jsonDict(
+        phoebe["realSpace"], "momentumElectricalConductivity", "temperatureUnit"
     )
 
-    transport_coefficients["seebeckCoefficient"] = Tensor(2, no_dim, unit="V / K")
-    transport_coefficients["seebeckCoefficient"].load_from_jsonDict(
-        phoebe["transport"],
-        "totalSeebeckCoefficient",
-        "seebeckCoefficientUnit",
-        "muV / K",
-        1e-6,
-    )
-
-    transport_coefficients["thermalConductivity"] = Tensor(
-        rank=2, dimension=no_dim, unit="W / m / K"
-    )
-    transport_coefficients["thermalConductivity"].load_from_jsonDict(
-        phoebe["transport"], "phononThermalConductivity", "thermalConductivityUnit"
-    )
-
-    transport_coefficients["electricalConductivity"] = Tensor(2, no_dim, unit="S / m")
-    transport_coefficients["electricalConductivity"].components = np.zeros(
-        (no_dim, no_dim)
-    )
-
-    transport_coefficients["viscosity"] = Tensor(rank=4, dimension=no_dim, unit="Pa s")
-    transport_coefficients["viscosity"].load_from_jsonDict(
-        phoebe["viscosity"], "phononViscosity", "viscosityUnit"
-    )
-
-    transport_coefficients["momentumDissipationRate"] = Tensor(
-        rank=2, dimension=no_dim, unit="s^{-1}"
-    )
-    transport_coefficients["momentumDissipationRate"].load_from_jsonDict(
-        phoebe["realSpace"], "Du", "DuUnit", "fs^{-1}", 1e15
-    )
-
-    transport_coefficients["specificMomentum"] = Tensor(1, no_dim, unit="kg/m/(mum)^2")
-    transport_coefficients["specificMomentum"].load_from_jsonDict(
-        phoebe["realSpace"], "Ai", "AiUnit", "pg/(mum)^3", 1e-9
-    )
-
-    transport_coefficients["chargeVelocityTensor"] = Tensor(2, no_dim, "m/s")
-    transport_coefficients["chargeVelocityTensor"].components = np.zeros(
-        (no_dim, no_dim)
-    )
-
-    transport_coefficients["energyVelocityTensor"] = Tensor(2, no_dim, "m/s")
-    transport_coefficients["energyVelocityTensor"].load_from_jsonDict(
-        phoebe["realSpace"], "Wji0", "wUnit"
-    )
-
-    transport_coefficients["U"] = Tensor(0, None, "Coulomb$^2$/(m$^3$*J)")
-    transport_coefficients["U"].components = np.array(0)
-
-    transport_coefficients["specificHeat"] = Tensor(0, None, "J / K / m^3")
-    transport_coefficients["specificHeat"].load_from_jsonDict(
-        phoebe["realSpace"], "phononSpecificHeat", "specificHeatUnit"
-    )
+    # print("elThCnd: ", transport_coefficients["electronThermalConductivity"].components)
+    # print("phThChd: ", transport_coefficients["phononThermalConductivity"].components)
 
     return transport_coefficients
 
@@ -440,6 +347,21 @@ def save_to_csv(path: str, data: dict[str, Tensor]) -> None:
                 t.unit, 
                 Tensor._components_to_str(t.components, fmt="Mathematica")
             ))
+
+
+def get_specific_ballistic_coeffs(data: dict[str, jsonDict], no_dim: int) -> dict[str, Tensor]:
+    assert data["transport"]["temperatureUnit"] == "K"
+    assert data["transport"]["chemicalPotentialUnit"] == "eV"
+    T, mu = data["transport"]["temperatures"][0], data["transport"]["chemicalPotentials"][0]
+    print(f"{T,mu=}")
+ 
+    el_bs = tensor.parse_bandstructure_data(data["electron_bandstructure"])
+    ph_bs = tensor.parse_bandstructure_data(data["phonon_bandstructure"])
+    spec_ball = \
+        ballistic_corrections.calculate_specific_ballistic_contributions(el_bs, T, mu, no_dim) | \
+        ballistic_corrections.calculate_specific_ballistic_contributions(ph_bs, T, mu, no_dim)
+    
+    return spec_ball
 
 
 def main():
@@ -459,39 +381,50 @@ def main():
     phoebe_data["electron_bandstructure"] = load_json_file(args["electron_bandstructure"])
     phoebe_data["phonon_bandstructure"] = load_json_file(args["phonon_bandstructure"])
 
-    # save_to_csv("coupled_coeffs.csv", coupled_coefficients())
-    if args["bifluid"]:
-        coupled_coeffs = bifluid_coefficients(no_dim, phoebe_data)
-    else:
-        coupled_coeffs = coupled_coefficients(no_dim, phoebe_data)
-    save_to_csv(args["outdir"] + "/coupled_transport.csv", coupled_coeffs)
+    filename = "/coupled_transport"
+    if args["momentum"]:
+        filename += "_mom"
 
-    assert phoebe_data["transport"]["temperatureUnit"] == "K"
-    assert phoebe_data["transport"]["chemicalPotentialUnit"] == "eV"
-    T, mu = phoebe_data["transport"]["temperatures"][0], phoebe_data["transport"]["chemicalPotentials"][0]
-    print(f"{T,mu=}")
-    el_bs = tensor.parse_bandstructure_data(phoebe_data["electron_bandstructure"])
-    ph_bs = tensor.parse_bandstructure_data(phoebe_data["phonon_bandstructure"])
-    ballistic = \
-        tensor.calculate_specific_ballistic_contributions(el_bs, T, mu, no_dim) | \
-        tensor.calculate_specific_ballistic_contributions(ph_bs, T, mu, no_dim)
-    save_to_csv(args["outdir"] + "/specific_ballistic_corrections.csv", ballistic)
+    spec_ball = get_specific_ballistic_coeffs(phoebe_data, no_dim)
+
+    # save_to_csv("coupled_coeffs.csv", coupled_coefficients())
+    bulk_coeffs: dict[str, Tensor] = {}
+    for kind in "electron", "phonon", "cross":
+        bulk_coeffs |= bifluid_coefficients(no_dim, phoebe_data, kind)
+    if args["momentum"]:
+        momentum_contrib = momentum_contributions(no_dim, phoebe_data)
+
+        # scale ballistic corrections
+        for coeff in spec_ball.values():
+            if "Conductivity" not in coeff.name and "SigmaS" not in coeff.name:
+                continue
+            name = coeff.name
+            # print("Scaling ballistic contribution: ", name)
+            coeff.components *= \
+                (bulk_coeffs[name].num - momentum_contrib[name].num) \
+                / bulk_coeffs[name].num
+
+        # remove momentum contributions from transport coefficients
+        for name in "electronElectricalConductivity", "electronSigmaS", "electronThermalConductivity", "phononThermalConductivity":
+            bulk_coeffs[name].components -= momentum_contrib[name].components
 
     if args["isotropic"]:
-        for name, t in coupled_coeffs.items():
-            coupled_coeffs[name] = t.get_isotropic_form()
-        save_to_csv(args["outdir"] + "/coupled_transport_isotropic.csv", coupled_coeffs)
+        for name, t in bulk_coeffs.items():
+            bulk_coeffs[name] = t.get_isotropic_form()
 
-    if args["electron_only"]:
-        electron_only()
+    effective = ballistic_corrections.calculate_effective_transport_coefficients(
+        bulk_coeffs, spec_ball, args["sample_size"], args["is_dense"])
 
-    if args["phonon_only"]:
-        phonon_coeffs = phonon_only(no_dim, phoebe_data)
-        save_to_csv(args["outdir"] + "/phonon_only.csv", phonon_coeffs)
-        if args["isotropic"]:
-            for name, t in phonon_coeffs.items():
-                phonon_coeffs[name] = t.get_isotropic_form()
-            save_to_csv(args["outdir"] + "/phonon_only_isotropic.csv", phonon_coeffs)
+    # add coefficients that are not changed by ballistic corrections
+    for name in bulk_coeffs.keys():
+        if "MomentumDissipationRate" in name \
+                or "Tensor" in name \
+                or "SpecificMomentum" in name \
+                or name in ("U", "specificHeat", "temperature"):
+            effective[name] = bulk_coeffs[name]
+    
+    save_to_csv(args["outdir"] + "/bulk_coefficients.csv", bulk_coeffs)
+    save_to_csv(args["outdir"] + "/effective_coefficients.csv", effective)
 
 
 if __name__ == "__main__":

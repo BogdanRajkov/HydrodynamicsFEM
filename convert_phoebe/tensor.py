@@ -1,13 +1,10 @@
 from typing import Any, Generic, Literal, Optional, TypeVar
 
 import numpy as np
+from numpy.typing import NDArray
 # from ase.io import read
-from numpy import newaxis as new
-from numpy.linalg import norm
-from scipy.constants import e
 from scipy.constants import e as eV
 from scipy.constants import k as kb
-from scipy.constants import hbar
 from scipy.constants import physical_constants
 
 bohrRadius = physical_constants["Bohr radius"][0]
@@ -25,7 +22,7 @@ class Tensor(Generic[Rank, Dimension]):
     rank: Rank
     dimension: Optional[Dimension]
     name: str
-    components: np.ndarray[Any, np.dtype[np.float64]]
+    components: NDArray[np.float64]
 
     def __init__(
         self, rank: Rank, dimension: Optional[Dimension], unit: str, name: str = ""
@@ -55,14 +52,16 @@ class Tensor(Generic[Rank, Dimension]):
             print(f"WARNING: Double check conversion factor for {phoebe_name}")
 
         components = phoebe_data[phoebe_name]
-        # annoying edge case, Phoebe can do multiple calculations at once
+        # Phoebe can do multiple calculations at once
         # so in some output files, each tensor is nested within a list
         # where only one calculation is done, there is a temperature entry
         # where there are multiples, the entry is temperature_s_
         # TODO: NumCalc > 1
-        if "temperatures" in phoebe_data.keys():
+        # also, momentum contributions' shape is currently (3,3)
+        # instead of (numCalc, 3, 3), this will be fixed in Phoebe at some point
+        if "temperature" + "s" in phoebe_data.keys():
             components = components[0]
-        else:
+        elif "temperatures" not in phoebe_data.keys():
             assert "temperature" in phoebe_data.keys()
         if phoebe_unit != phoebe_data[phoebe_unit_name]:
             raise ValueError(
@@ -151,22 +150,27 @@ class Tensor(Generic[Rank, Dimension]):
             min_comp = min(a, b, c)
 
         else:
-            raise NotImplementedError
+            raise NotImplementedError("Only supports ranks 0, 1, 2, 4.")
 
         error = np.max(abs(self.components - new_components))
         assert isinstance(min_comp, float)
         assert isinstance(error, float)
-        if error > thresh * min_comp and warn:
-            print(
-                f"WARNING: {self.name} is non-isotropic!"
-            )
-            print("original:")
-            print(self.components)
-            print("new:")
-            print(new_components)
+        # if error > thresh * min_comp and warn:
+        #     print(
+        #         f"WARNING: {self.name} is non-isotropic!"
+        #     )
+        #     print("original:")
+        #     print(self.components)
+        #     print("new:")
+        #     print(new_components)
 
         out_tensor.components = new_components
         return out_tensor
+
+    # TODO: find a better name
+    @property
+    def num(self) -> float:
+        return self.components[(0,)*self.rank]
 
     @classmethod
     def _num_to_str(cls, input: np.ndarray | float, fmt, precision=5) -> str:
@@ -197,7 +201,7 @@ class Tensor(Generic[Rank, Dimension]):
         # OpenFOAM has a stupid input format
         # see https://www.openfoam.com/documentation/guides/latest/doc/openfoam-guide-input-types.html
         if fmt == "OpenFOAM":
-            components = components.flatten()  # type:ignore
+            components = components.flatten()
 
         # string of a multidimensional array = 
         # concatenation of strings of all lower-dimensional entries
@@ -294,91 +298,5 @@ def parse_bandstructure_data(phoebe_data: jsonDict) -> jsonDict:
     out["no_points"] = len(phoebe_data["wavevectorsWignerSeitzCartesian"])
     out["energies"], out["velocities"], out["wavevectors"] = \
         energies, velocities, wavevectors
-
-    return out
-
-
-# compute ballistic contributions to transport coefficients
-def calculate_specific_ballistic_contributions(
-    bandstructure_data: parsedDict, T: float, mu: float, no_dim: Dimension = 3  # type: ignore
-) -> dict[str, Tensor]:
-
-    particleType, V, energies, velocities, wavevectors = (
-        bandstructure_data[x]
-        for x in ("particleType", "unitCellVolume", "energies", "velocities", "wavevectors")
-    )
-    no_states, no_dim_in = velocities.shape
-    isElectron = particleType == "electron"
-
-    prefix = "ballisticSpecific"
-    prefix += "Electron" if particleType == "electron" else "Phonon"
-
-    # initialise tensors
-    K = Tensor(2, no_dim, "W / m^2 / K", prefix + "ThermalConductivity")
-    K.components = np.zeros((no_dim_in,) * 2)
-    M = Tensor(4, no_dim, "Pa s / m", prefix + "Viscosity")
-    M.components = np.zeros((no_dim_in,) * 4)
-    F = Tensor(2, no_dim, "m/s", prefix + "MomentumDissipationRate")
-    F.components = np.zeros((no_dim_in,) * 2)
-    specMom = np.zeros(no_dim_in)
-    tensors: list[Tensor] = [K, M, F]
-    if isElectron:
-        R = Tensor(2, no_dim, "", "ballisticSpecificElectricalConductivity")
-        R.components = np.zeros((no_dim_in,) * 2)
-        A = Tensor(2, no_dim, "", "ballisticSpecificPeltierCoefficient")
-        A.components = np.zeros((no_dim_in,) * 2)
-        sS = Tensor(2, no_dim, "", "ballisticSpecificSigmaSeebeckCoefficient")
-        sS.components = np.zeros((no_dim_in,) * 2)
-        tensors += [R, A, sS]
-
-    for it, q in enumerate(wavevectors):
-        E, v = energies[it], velocities[it]
-        # skip acoustic phonons with -ve energy
-        if particleType == "phonon" and E < 0 and abs(E) < 1e-7*eV:
-            continue
-        if particleType == "electron":
-            # E -= bandstructure_data["chemicalPotential"]
-            E -= mu * eV
-        # modes with v=0 don't contribute to transport
-        velmod = norm(v)
-        if velmod == 0.0:
-            continue
-
-        popFactor = populationFactor(particleType, E, T)
-
-        # expressions are taken either from PRX 2020, or from Bogdan's notes
-        K.components += E**2 * popFactor * v[:, new] * v[new, :] / velmod
-        M.components += (
-            q[:, new, new, new] * v[new, :, new, new] * 
-            q[new, new, :, new] * v[new, new, new, :] * popFactor / velmod
-        )
-        specMom += q ** 2 * popFactor
-        F.components += q[:, new] * q[new, :] * popFactor * velmod
-        if isElectron:
-            R.components += popFactor * v[:, new] * v[new, :] / velmod # type: ignore
-            A.components += E * popFactor * v[:, new] * v[new, :] / velmod # type: ignore
-            sS.components += E * popFactor * v[:, new] * v[new, :] / velmod # type: ignore
-
-    # normalisation factors
-    no_points = bandstructure_data["no_points"]
-    if isElectron:
-        print("reminder that spin-degeneracy is assumed")
-        no_points /= 2
-    K.components /= V * kb * T**2 * no_points
-    M.components *= hbar**2 / V / (kb * T) / no_points
-    specMom *= hbar**2 / (kb * T) / V / no_points
-    F.components *= hbar**2 / V / (kb * T) / no_points
-    F.components /= np.sqrt(specMom[new, :] * specMom[:, new])
-    if isElectron:
-        R.components *= e ** 2 / (kb*T) / V / no_points # type: ignore
-        A.components *= (e/(kb*T))**2 / V / no_points * T # type: ignore
-        sS.components *= (e/(kb*T))**2 / V / no_points # type: ignore
-
-    for it, t in enumerate(tensors):
-        t.adjust_no_dimensions()
-
-    out: dict[str, Tensor] = {}
-    for t in tensors:
-        out[t.name] = t.get_isotropic_form()
 
     return out
