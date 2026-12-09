@@ -1,26 +1,33 @@
 #!/bin/bash
-# Launches run.sh in the background for every (dT, dV) below and every case in CASES.
-# Generated from templates/parallel.sh by setup_run.sh. Edit the loops here freely:
-# re-running setup_run.sh only rewrites the CASES line (unless given -f).
+# Launch run.sh in the background for every case listed in a run directory, then wait for all.
+#
+# Usage: parallel.sh <run_dir> [cases_file]
+#
+# cases_file defaults to <run_dir>/cases.txt. One case per line, in the form run.sh expects
+# after the run directory (blank lines and # comments are ignored):
+#     bifluid   0.1 -1 0 0     # kind dT dV Ue0 Up0
+#     diffusive 0.1 -1         # kind dT dV
+#     mixed     0.1 -1 0       # kind dT dV U0
+# Cases whose directory already exists are skipped by run.sh, so the list can be extended and
+# the script re-run.
 
-CASES="@CASES@"
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
-Ue0=0; Up0=0  # bifluid velocity boundary conditions
-U0=0          # mixed velocity boundary condition
+usage() { sed -n '2,13s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 1; }
 
-for dT in 0.1
-do
-for dV in -1 # 6 3 -3 -6
-do
-    for kind in $CASES
-    do
-        case $kind in
-            bifluid)   args=("$Ue0" "$Up0");;
-            diffusive) args=();;
-            mixed)     args=("$U0");;
-        esac
-        echo "launching $kind dT $dT dV $dV ${args[*]}"
-        ./run.sh "$kind" "$dT" "$dV" "${args[@]}" > "out-$kind-$dT-$dV.log" 2>&1 &
+[ $# -ge 1 ] && [ $# -le 2 ] || usage
+run_dir=$(cd "$1" 2>/dev/null && pwd) || { echo "no such run directory: $1"; exit 1; }
+cases=${2:-$run_dir/cases.txt}
+[ -f "$cases" ] || { echo "no cases file: $cases"; exit 1; }
+
+while read -r -a case_args; do
+    [ ${#case_args[@]} -gt 0 ] || continue
+    [[ ${case_args[0]} == \#* ]] && continue
+    # drop trailing comment
+    for i in "${!case_args[@]}"; do
+        if [[ ${case_args[$i]} == \#* ]]; then case_args=("${case_args[@]:0:$i}"); break; fi
     done
-done
-done
+    echo "launching ${case_args[*]}"
+    "$here/run.sh" "$run_dir" "${case_args[@]}" > "$run_dir/out-$(IFS=-; echo "${case_args[*]}").log" 2>&1 &
+done < "$cases"
+wait

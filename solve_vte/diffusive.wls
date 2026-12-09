@@ -4,28 +4,50 @@
 (* ::Title:: *)
 (*Steady-state solution of the viscous thermoelectric equations*)
 
-name = "@RUN_NAME@";
-dims={0.5, 1.25, 6, 0.01};
+(* Usage: math -script diffusive.wls <run_dir> <results_dir> <dT> <dV> [geometry [slip_factor]]
+   run_dir      run directory; coefficients are read from <run_dir>/parameters/
+   results_dir  where solutions.csv, Q.csv and J.csv are written (created if missing)
+   dT [K], dV [mV]  thermal and voltage boundary conditions
+   geometry     tunnel (default) or star; selects geometry_<geometry>.wl and its dimensions
+   slip_factor  factor on the slip viscosity within viscBound of the walls (default 0.001;
+                1 means no slip layer, i.e. the full viscosity up to the no-slip walls)
+   Relative paths are resolved against the current working directory. *)
+scriptArguments = Drop[$CommandLine, First[First @ Position[$CommandLine, "-script"]] + 1];
+parseNumber[s_String] := If[StringMatchQ[s, NumberString], ToExpression[s], $Failed];
+If[! MemberQ[{4, 5, 6}, Length[scriptArguments]] || ! AllTrue[parseNumber /@ scriptArguments[[3 ;; 4]], NumberQ],
+    Print["usage: math -script diffusive.wls <run_dir> <results_dir> <dT> <dV> [geometry [slip_factor]]"];
+    Exit[1]];
+{runDirectory, resultsDirectory} = StringReplace[ExpandFileName[#] <> "/", "//" -> "/"] & /@ scriptArguments[[1 ;; 2]];
+{\[Delta]T,\[Delta]V}=parseNumber /@ scriptArguments[[3 ;; 4]];
+name = FileNameTake[runDirectory, -1];
+libDirectory = DirectoryName @ AbsoluteFileName @ $InputFileName;
+dataDirectory = runDirectory <> "parameters/";
+geometry = If[Length[scriptArguments] >= 5, scriptArguments[[5]], "tunnel"];
+slipFactor = If[Length[scriptArguments] == 6, parseNumber[scriptArguments[[6]]], 0.001];
+If[! NumberQ[slipFactor], Print["slip_factor must be a number"]; Exit[1]];
+
 viscBound=0.1;
 bLength = viscBound/5;
-{a,b,R,d}=dims;
-eLength = R/30;
+Switch[geometry,
+    "tunnel", dims = {0.5, 1.25, 6, 0.01}; {a,b,R,d} = dims; eLength = R/30,
+    (* Fig. 7 of the paper: {{l, w}, {l1, w1, alpha}, {l2, w2, beta}}, see geometry_star.wl *)
+    "star", dims = {{3, 2}, {5, 1, Pi/10}, {5, 1, Pi/10}}; eLength = 0.1,
+    _, Print["unknown geometry: " <> geometry]; Exit[1]];
 goal = 10;
 
-{\[Delta]T,\[Delta]V}={!dT,!dV};
-
-dir = DirectoryName @ $InputFileName;
-libDirectory = "@ROOT@/";
-dataDirectory = "../parameters/";
-resultsDirectory = "~/FEMdata/@RUN_PATH@/!caseDir/";
-Print["Directory: " <> dir];
+Print["Run directory: " <> runDirectory];
+Print["Geometry: " <> geometry <> ", slip factor: ", slipFactor];
+Print["Results directory: " <> resultsDirectory];
+Print["dT = ", \[Delta]T, " K, dV = ", \[Delta]V, " mV"];
 currTime =  TimeObject[Now];
 Print["Current time:", currTime];
 
 \[Delta]V = \[Delta]V / 1000;
 
 (* ::Input::Initialization:: *)
-Get[libDirectory<>"geometry_tunnel.wl"];
+Get[libDirectory<>"geometry_"<>geometry<>".wl"];
+(* the star geometry's boundary conditions also take the dimensions *)
+geomBCs = If[geometry == "star", DirichletBCs[dims, ##] &, DirichletBCs];
 Get[libDirectory<>"VTE_package.wl"];
 Needs["NDSolve`FEM`"];
 
@@ -52,14 +74,14 @@ Print["Import and ballistic corrections done."];
 (* ::Input::Initialization:: *)
 SetOptions[DensityPlot,defaults[dims]];
 SetOptions[StreamDensityPlot,defaults[dims]];
-SetSlipFactor[dims,0.001,viscBound];
+SetSlipFactor[dims,slipFactor,viscBound];
 
 (* ::Input::Initialization:: *)
 Print["Solving VTE."];
 Print["Since last time: ", TimeObject[Now]-currTime];
 currTime =  TimeObject[Now];
 Print["Current time:", currTime];
-diffBcs = (DirichletBCs[T, V, \[Delta]T, \[Delta]V])[DiffParameters]
+diffBcs = (geomBCs[T, V, \[Delta]T, \[Delta]V])[DiffParameters]
 solutionDiffusive = BifluidSolve[{T, V}, diffBcs, DiffParameters, mesh, SlipFactor, goal];
 
 (* ::Input::Initialization:: *)

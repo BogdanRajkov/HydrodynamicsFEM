@@ -29,7 +29,17 @@ def get_regular_grid(dims, spacing):
     return np.meshgrid(x, y, sparse=True, indexing="ij")
 
 
-def interpolate_regular(path, dims, data, method="linear"):
+def get_data_grid(data, spacing):
+    """Regular grid covering the bounding box of the data (data has shape (nvars, npoints))."""
+    grids = []
+    for coord in data[0], data[1]:
+        lo = np.floor(coord.min() / spacing) * spacing
+        hi = np.ceil(coord.max() / spacing) * spacing
+        grids.append(np.linspace(lo, hi, int(round((hi - lo) / spacing)) + 1))
+    return np.meshgrid(*grids, sparse=True, indexing="ij")
+
+
+def interpolate_regular(path, dims, data, method="linear", geometry="tunnel"):
     a, b, R, d = dims
     print(f"{data.shape=}")
     points = data[(0, 1), :].T
@@ -42,9 +52,12 @@ def interpolate_regular(path, dims, data, method="linear"):
         raise ValueError("Method should be linear or nearest")
 
     spacing = 1e-2
-    if b > R:
-        raise ValueError("Grid assumes chamber larger than tunnel!")
-    xx, yy = get_regular_grid(dims, spacing)
+    if geometry == "tunnel":
+        if b > R:
+            raise ValueError("Grid assumes chamber larger than tunnel!")
+        xx, yy = get_regular_grid(dims, spacing)
+    else:
+        xx, yy = get_data_grid(data, spacing)
     print("Interpolating...")
     variables_int = interpolator(xx, yy)
     data = np.empty((xx.shape[0], yy.shape[1], variables_int.shape[2]+2))
@@ -71,8 +84,9 @@ def split_calculation(path, dims, spacing, nbatches):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("path")
+    parser.add_argument("--geometry", choices=["tunnel", "star"], default="tunnel")
     args = parser.parse_args()
     dims = (0.5, 1.25, 6, 0.01)
     # split_calculation(args.path, dims, 1e-2, 5)
     data = csv_to_npy(args.path).T
-    interpolate_regular(args.path, dims, data)
+    interpolate_regular(args.path, dims, data, geometry=args.geometry)

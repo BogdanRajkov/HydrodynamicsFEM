@@ -4,29 +4,52 @@
 (* ::Title:: *)
 (*Steady-state solution of the viscous thermoelectric equations*)
 
-name = "@RUN_NAME@";
-dims={0.5, 1.25, 6, 0.01};
+(* Usage: math -script bifluid.wls <run_dir> <results_dir> <dT> <dV> <Ue0> <Up0> [geometry [slip_factor]]
+   run_dir      run directory; coefficients are read from <run_dir>/parameters/
+   results_dir  where solutions.csv, Q.csv and J.csv are written (created if missing)
+   dT [K], dV [mV]  thermal and voltage boundary conditions
+   Ue0, Up0     electron and phonon velocity boundary conditions
+   geometry     tunnel (default) or star; selects geometry_<geometry>.wl and its dimensions
+   slip_factor  factor on the slip viscosity within viscBound of the walls (default 0.001;
+                1 means no slip layer, i.e. the full viscosity up to the no-slip walls)
+   Relative paths are resolved against the current working directory. *)
+scriptArguments = Drop[$CommandLine, First[First @ Position[$CommandLine, "-script"]] + 1];
+parseNumber[s_String] := If[StringMatchQ[s, NumberString], ToExpression[s], $Failed];
+If[! MemberQ[{6, 7, 8}, Length[scriptArguments]] || ! AllTrue[parseNumber /@ scriptArguments[[3 ;; 6]], NumberQ],
+    Print["usage: math -script bifluid.wls <run_dir> <results_dir> <dT> <dV> <Ue0> <Up0> [geometry [slip_factor]]"];
+    Exit[1]];
+{runDirectory, resultsDirectory} = StringReplace[ExpandFileName[#] <> "/", "//" -> "/"] & /@ scriptArguments[[1 ;; 2]];
+{\[Delta]T,\[Delta]V}=parseNumber /@ scriptArguments[[3 ;; 4]];
+{Ue0, Up0}=parseNumber /@ scriptArguments[[5 ;; 6]];
+name = FileNameTake[runDirectory, -1];
+libDirectory = DirectoryName @ AbsoluteFileName @ $InputFileName;
+dataDirectory = runDirectory <> "parameters/";
+geometry = If[Length[scriptArguments] >= 7, scriptArguments[[7]], "tunnel"];
+slipFactor = If[Length[scriptArguments] == 8, parseNumber[scriptArguments[[8]]], 0.001];
+If[! NumberQ[slipFactor], Print["slip_factor must be a number"]; Exit[1]];
+
 viscBound=0.1;
 bLength = viscBound/5;
-{a,b,R,d}=dims;
-eLength = R/50;
+Switch[geometry,
+    "tunnel", dims = {0.5, 1.25, 6, 0.01}; {a,b,R,d} = dims; eLength = R/50,
+    (* Fig. 7 of the paper: {{l, w}, {l1, w1, alpha}, {l2, w2, beta}}, see geometry_star.wl *)
+    "star", dims = {{3, 2}, {5, 1, Pi/10}, {5, 1, Pi/10}}; eLength = 0.1,
+    _, Print["unknown geometry: " <> geometry]; Exit[1]];
 goal = 10;
 
-{\[Delta]T,\[Delta]V}={!dT,!dV};
-{Ue0, Up0}={!Ue0, !Up0};
-
-dir = DirectoryName @ $InputFileName;
-libDirectory = "@ROOT@/";
-dataDirectory = "../parameters/";
-resultsDirectory = "~/FEMdata/@RUN_PATH@/!caseDir/";
-Print["Directory: " <> dir];
+Print["Run directory: " <> runDirectory];
+Print["Geometry: " <> geometry <> ", slip factor: ", slipFactor];
+Print["Results directory: " <> resultsDirectory];
+Print["dT = ", \[Delta]T, " K, dV = ", \[Delta]V, " mV, Ue0 = ", Ue0, ", Up0 = ", Up0];
 currTime =  TimeObject[Now];
 Print["Current time:", currTime];
 
 \[Delta]V = \[Delta]V / 1000;
 
 (* ::Input::Initialization:: *)
-Get[libDirectory<>"geometry_tunnel.wl"];
+Get[libDirectory<>"geometry_"<>geometry<>".wl"];
+(* the star geometry's boundary conditions also take the dimensions *)
+geomBCs = If[geometry == "star", DirichletBCs[dims, ##] &, DirichletBCs];
 Get[libDirectory<>"VTE_package.wl"];
 Needs["NDSolve`FEM`"];
 
@@ -75,7 +98,7 @@ Print["Phonon length:",Sqrt[#\[Eta]ps[[1,1,1,1]]/(#Dups[[1,1]]*#A[[1]])]&@Parame
 (* ::Input::Initialization:: *)
 SetOptions[DensityPlot,defaults[dims]];
 SetOptions[StreamDensityPlot,defaults[dims]];
-SetSlipFactor[dims,0.001,viscBound];
+SetSlipFactor[dims,slipFactor,viscBound];
 
 
 (* ::Input::Initialization:: *)
@@ -83,7 +106,7 @@ Print["Solving VTE."];
 Print["Since last time: ", TimeObject[Now]-currTime];
 currTime =  TimeObject[Now];
 Print["Current time:", currTime];
-bcs = (DirichletBCs[T, V, U[Uex, Uey], U[Upx, Upy], \[Delta]T, \[Delta]V, Ue0, Up0])[Parameters]
+bcs = (geomBCs[T, V, U[Uex, Uey], U[Upx, Upy], \[Delta]T, \[Delta]V, Ue0, Up0])[Parameters]
 solutionVTE = BifluidSolve[{T, V, U[Uex, Uey], U[Upx, Upy]}, bcs, Parameters, mesh, SlipFactor, goal];
 
 
