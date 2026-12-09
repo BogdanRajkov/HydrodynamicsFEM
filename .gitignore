@@ -4,12 +4,7 @@ __pycache__
 .vscode*
 
 # run dirs
-graphite*
-seebeck
-convergenceTest
-noMomentumDissipation
-graphite*/mixed-*
-graphite/weakElDoped/
+runs/
 
 # plots/figures
 figs
