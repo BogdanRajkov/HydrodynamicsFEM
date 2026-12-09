@@ -63,9 +63,10 @@ RemoveParameter[assoc_,name_]:=Set[assoc[name],assoc[name]/.x_?NumericQ->0];
 SetAttributes[RemoveParameter,HoldFirst];
 RemoveParameters[assoc_,names_]:=Map[RemoveParameter[assoc,#]&,names];
 SetAttributes[RemoveParameters,HoldFirst];
-(*Note that we're return iijj, ijji, ijij, instead of iijj, ijij, ijji
-This is compensating for a bug in Phoebe*)
-GetViscosityComponents[\[Eta]_]:={\[Eta][[1,1,2,2]],\[Eta][[1,2,2,1]],\[Eta][[1,2,1,2]]};
+(*Returns {iijj, ijij, ijji}. The CSV viscosities are taken as correct: Phoebe's index bug (it writes
+viscosity[i,j,l,k]) is fixed in convert_phoebe/phoebe2csv.py, so CSV files made before that fix
+(2026-12-02) have the last two indices swapped and must be regenerated.*)
+GetViscosityComponents[\[Eta]_]:={\[Eta][[1,1,2,2]],\[Eta][[1,2,1,2]],\[Eta][[1,2,2,1]]};
 ViscosityFromComponents[{iijj_,ijij_,ijji_}]:=
 {{{{#1+#2+#3,0},{0,#1}},{{0,#2},{#3,0}}},{{{0,#3},{#2,0}},{{#1,0},{0,#1+#2+#3}}}}&@@{iijj,ijij,ijji};
 AddSlipViscosity[assoc_,lbl_]:=

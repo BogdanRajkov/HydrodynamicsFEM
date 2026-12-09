@@ -207,6 +207,11 @@ def bifluid_coefficients(
     transport_coefficients[kind + "Viscosity"].load_from_jsonDict(
         phoebe["viscosity"], viscosity_name[kind] + "Viscosity", "viscosityUnit"
     )
+    # Phoebe bug (still present): all viscosity tensors are written as viscosity[i, j, l, k] instead of
+    # viscosity[i, j, k, l]. Swap the last two indices here, so that the CSV files, and everything that
+    # reads them (ballistic corrections, the Mathematica solver), get the tensor in the right order.
+    visc = transport_coefficients[kind + "Viscosity"]
+    visc.components = np.ascontiguousarray(np.swapaxes(visc.components, 2, 3))
 
     du_name = {"electron": "electronDu", "phonon": "phononDu", "cross": "crossDuEl"}
     # du_name = {"electron": "electronDu", "phonon": "phononDu", "cross": "crossDu"}
