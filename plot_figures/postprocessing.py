@@ -150,10 +150,51 @@ def temperature_inversion(x, y, T, a):
     return np.max(T[(x > a) & (y > 0)]) - np.min(T[(x > a) & (y < 0)])
 
 
+def chamber_centre(dims) -> tuple[float, float]:
+    """Centre of the circular chamber in the solution's (x, y) coordinates (the tunnel starts at x = -a)."""
+    a, _, R, d = dims
+    return a + R - d, 0.
+
+
 def print_inversion(label, x, y, T, a):
     """Print the temperature inversion in mK and return it."""
     inversion = temperature_inversion(x, y, T, a) * 1000
     print(f"{label}: inversion = {inversion:.3f} mK")
+    return inversion
+
+
+def polar_probe(dims, distance: float, angle: float, radius: float) -> tuple[tuple[float, float], float]:
+    """
+    The probe ((x0, y0), radius) whose upper centre (probe A) lies the given distance (μm) from the chamber centre,
+    at the given angle (degrees) from the axis, measured towards the tunnel. Probe B is its mirror image below the axis.
+    """
+    cx, cy = chamber_centre(dims)
+    theta = np.radians(angle)
+    return (cx - distance * np.cos(theta), cy + distance * np.sin(theta)), radius
+
+
+def probe_average(x, y, T, centre: tuple[float, float], radius: float) -> float:
+    """Average of the field T over the circular probe of the given radius around centre, ignoring masked points."""
+    return float(np.ma.average(T[in_circle(x, y, centre, radius)]))
+
+
+def probe_inversion(x, y, T, probe: tuple[tuple[float, float], float]) -> float:
+    """
+    Temperature difference between two finite-size probes, in the units of T: the average over the upper probe
+    (A) minus the average over its mirror image below the axis (B). probe is ((x0, y0), radius) with y0 > 0,
+    in the solution's coordinates.
+    """
+    (x0, y0), radius = probe
+    return probe_average(x, y, T, (x0, y0), radius) - probe_average(x, y, T, (x0, -y0), radius)
+
+
+def print_probe_inversion(label, x, y, T, probe) -> float:
+    """Print the probe-averaged temperatures and their difference (the inversion) in mK, and return the inversion in mK."""
+    (x0, y0), radius = probe
+    av_a, av_b = (probe_average(x, y, T, (x0, s*y0), radius) for s in (1, -1))
+    inversion = (av_a - av_b) * 1000
+    print(f"{label}: <T>_A = {av_a:.6f} K, <T>_B = {av_b:.6f} K, inversion = {inversion:.3f} mK "
+          f"(probes of radius {radius} μm at (x, y) = ({x0:.2f}, ±{y0:.2f}) μm)")
     return inversion
 
 

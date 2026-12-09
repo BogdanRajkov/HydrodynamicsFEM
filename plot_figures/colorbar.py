@@ -4,7 +4,6 @@ import numpy as np
 
 from matplotlib import colors, ticker, cm, colorbar, axes
 from typing import Any, Callable, Type, Literal
-from matplotlib import font_manager
 
 # import cmocean
 # import palettable.cartocolors.diverging as div
@@ -123,8 +122,7 @@ def nested_colorbars(root_ax: axes.Axes, naxes, clrs, cvals, **kwargs):
 
 
 if __name__ == "__main__":
-    plt.style.use("michele.mplstyle")
-    font_manager.fontManager.addfont("Helvetica.ttf")
+    plt.style.use("publication.mplstyle")
     # fig = plt.figure(figsize=(1.5, 5.3))
     # fig1, fig2 = fig.subfigures(2, 1)
     # temp(fig1)

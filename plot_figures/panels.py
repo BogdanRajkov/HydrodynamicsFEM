@@ -187,6 +187,21 @@ def add_bar(ax: axes.Axes, dims: tuple[float,...]):
     ax.annotate(f"{length} μm", (x, y-0.3), ha="right", va="top")
 
 
+def add_probes(ax: axes.Axes, dims, probe, labels=True):
+    """
+    Outline the two temperature probes on a device panel: probe is ((x0, y0), radius) in solution coordinates,
+    giving probe A (thistle) centred at (x0, y0) and probe B (beige) at its mirror image (x0, -y0). With labels,
+    the letters A and B are written at their centres. Positions are shifted by a, because density_plot shifts the
+    x axis.
+    """
+    (x0, y0), r = probe
+    a = dims[0]
+    for sign, colour, label in ((1, "thistle", "A"), (-1, "beige", "B")):
+        ax.add_artist(Arc((x0 + a, sign*y0), 2*r, 2*r, ec=colour, lw=0.5, alpha=1, zorder=5))
+        if labels:
+            ax.text(x0 + a, sign*y0, f"$\\mathbf{{{label}}}$", ha="center", va="center", c="w", fontsize=5, zorder=6)
+
+
 # ---other panels---
 def inversion_plot(ax: axes.Axes, dims, dVs, datas):
     """Temperature inversion (mK) vs terminal voltage; datas[i] = (x, y, T) for dVs[i]."""
@@ -341,24 +356,25 @@ def _interior_arcs(cx: float, cy: float, r: float, a: float, b: float, R: float,
     return arcs
 
 
-def plot_geometry_outline(ax: axes.Axes, dims: tuple[float, ...], inset: float | None = None,
+def plot_geometry_outline(ax: axes.Axes, dims: tuple[float, ...], inset: float = 0.1,
                            lw_outer: float = 1.5, lw_inner: float = 0.75, label_offset: float | None = None):
     """
     Draw the tunnel-chamber outline (dims = (a, b, R, d)) onto ax: the true
-    union boundary in black, a thin inset copy in red, and red arcs (clipped
-    to the geometry's interior) centred on the two points O, O' where the
-    circle and rectangle boundaries meet. Everything is drawn with Path,
-    PathPatch and Arc patches rather than ax.plot, so no two differently-
-    shaped segments (straight vs curved) ever share a line join.
+    union boundary in black, a thin copy in red moved inwards by inset (in the
+    same units as dims, i.e. μm), and red arcs (clipped to the geometry's
+    interior) centred on the two points O, O' where the circle and rectangle
+    boundaries meet, with half the radius of the opening (the distance from
+    O to the axis). Everything is drawn with Path, PathPatch and Arc patches
+    rather than ax.plot, so no two differently-shaped segments (straight vs
+    curved) ever share a line join.
     """
     a, b, R, d = dims
     opening = np.sqrt(R**2 - (R-d)**2)
-    if inset is None:
-        inset = d/2
+    arc_radius = opening / 2
     if label_offset is None:
         label_offset = 0.04 * R
 
-    line_offset = (lw_inner + lw_outer)/72
+    line_offset = inset
 
     def add_outline(a_, b_, R_, d_, t_, color, lw):
         verts, (arc_c, arc_d, th1, th2) = _tunnel_chamber_outline(a_, b_, R_, d_, t_)
@@ -370,9 +386,9 @@ def plot_geometry_outline(ax: axes.Axes, dims: tuple[float, ...], inset: float |
 
     O, Op = (2*a, opening), (2*a, -opening)
     for (cx, cy), label, va in ((O, "O", "bottom"), (Op, "O'", "top")):
-        for th1, th2 in _interior_arcs(cx, cy, opening, a, b, R, d):
+        for th1, th2 in _interior_arcs(cx, cy, arc_radius, a, b, R, d):
             ax.add_patch(
-                Arc((cx, cy), 2*opening, 2*opening, theta1=th1, theta2=th2,
+                Arc((cx, cy), 2*arc_radius, 2*arc_radius, theta1=th1, theta2=th2,
                 color=c_red, lw=lw_inner, zorder=1)
             )
         ax.plot(cx, cy, "o", color="black", ms=1, zorder=3)

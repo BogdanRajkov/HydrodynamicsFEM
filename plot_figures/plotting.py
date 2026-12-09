@@ -11,7 +11,6 @@ import os
 
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib import font_manager
 
 import panels
 import postprocessing
@@ -21,7 +20,8 @@ from postprocessing import load_data, load_solution, solution_files
 
 
 def device_grid(solutions, dims, bcs, *, rows=("heat", "charge"), draft=False, lines=None, figsize=None,
-                volt_scale=panels.VOLT_WIDE, volt_shift=True, volt_cbar_indices=((0, 11), (1, 10)), frame=False):
+                volt_scale=panels.VOLT_WIDE, volt_shift=True, volt_cbar_indices=((0, 11), (1, 10)), frame=False,
+                centers=None):
     """
     Grid of device panels: one column per solution and one row per entry of rows
     ("heat": T with heat-flux streamlines, "charge": V with charge-current streamlines),
@@ -29,6 +29,8 @@ def device_grid(solutions, dims, bcs, *, rows=("heat", "charge"), draft=False, l
 
     solutions are Solution objects or (main, Q, J) file triples (see solution_files).
     lines gives the streamline counts (tunnel, chamber) per column.
+    centers gives, per column, the (T, V) the colour scales are centred on; by default each column's own
+    chamber average, so pass the same values to colour several figures identically.
     Nothing is saved: the caller adds titles, boundary conditions etc. to axs, then saves.
     """
     sols = [s if isinstance(s, postprocessing.Solution) else load_solution(s, dims) for s in solutions]
@@ -46,9 +48,11 @@ def device_grid(solutions, dims, bcs, *, rows=("heat", "charge"), draft=False, l
     for r, kind in enumerate(rows):
         for col, (sol, nl) in enumerate(zip(sols, lines), start=1):
             if kind == "heat":
-                panels.heat_panel(axs[r][col], sol, dims, Teq, dT, draft=draft, nlines=nl)
+                panels.heat_panel(axs[r][col], sol, dims, Teq, dT, draft=draft, nlines=nl,
+                                  center=None if centers is None else centers[col-1][0])
             elif kind == "charge":
-                panels.charge_panel(axs[r][col], sol, dims, draft=draft, nlines=nl, scale=volt_scale, shift=volt_shift)
+                panels.charge_panel(axs[r][col], sol, dims, draft=draft, nlines=nl, scale=volt_scale, shift=volt_shift,
+                                    center=None if centers is None else centers[col-1][1])
             else:
                 raise ValueError(f"unknown row kind {kind!r}")
         if kind == "heat":
@@ -90,23 +94,39 @@ def dte_figure(dims, bcs, draft=False, savepath="figure.png"):
     return fig, axs
 
 
-def convergence_test(dims, bcs, draft=False, savepath="convergence_test.svg"):
+CONVERGENCE_RUNS = (
+    ("runs/convergenceTest/351xk-27xq", "351xk-27xq"),
+    ("runs/convergenceTest/405xk-27xq", "405xk-27xq"),
+)
+
+
+def convergence_test(dims, bcs, draft=False, savepath="convergence_test.svg",
+                     probe_distance=5.5, probe_angle=20., probe_radius=0.5, runs=CONVERGENCE_RUNS, colour_bcs=None):
     """
-    Compare the dT = 0.1 K, dV = -1 mV bifluid VTE solution for three parameter sets:
-    the graphite/strongElDoped run and the two convergenceTest runs (351xk-27xq, 405xk-27xq).
-    The temperature inversion is printed below each column, in mK.
+    Compare the bifluid VTE solution with boundary conditions bcs = (Teq, dT, dV) for several runs, one column each.
+    runs is a sequence of (run directory, column title); by default the two convergenceTest runs (351xk-27xq,
+    405xk-27xq). The colour scales are centred on the chamber averages of each run's solution for colour_bcs
+    (default bcs), so figures made for different bcs can share exactly the same colour bars.
+    The temperature inversion is the difference between the temperatures averaged over two finite-size probes,
+    A above and B below the axis, which are outlined on the temperature panels. Probe A is centred probe_distance
+    (μm) from the chamber centre, probe_angle degrees from the axis towards the tunnel, and B is its mirror image
+    (see postprocessing.polar_probe). The inversion is printed below each column, in mK, and the two averages are
+    printed to the console.
     """
+    probe = postprocessing.polar_probe(dims, probe_distance, probe_angle, probe_radius)
     _, dT, dV = bcs
-    runs = (
-        ("graphite/strongElDoped", "strongElDoped (351xk-27xq)"),
-        ("convergenceTest/351xk-27xq", "351xk-27xq"),
-        ("convergenceTest/405xk-27xq", "405xk-27xq"),
-    )
     sols = [load_solution(solution_files(f"{run}", "bifluid", dT, dV, 0, 0), dims) for run, _ in runs]
-    fig, axs = device_grid(sols, dims, bcs, draft=draft)
+    colour_bcs = bcs if colour_bcs is None else colour_bcs
+    colour_sols = sols if colour_bcs == bcs else [
+        load_solution(solution_files(f"{run}", "bifluid", colour_bcs[1], colour_bcs[2], 0, 0), dims) for run, _ in runs
+    ]
+    centers = [(postprocessing.chamber_mean(s.x, s.T, dims[0]), postprocessing.chamber_mean(s.x, s.V, dims[0]))
+               for s in colour_sols]
+    fig, axs = device_grid(sols, dims, colour_bcs, draft=draft, centers=centers)
 
     for col, ((_, title), sol) in enumerate(zip(runs, sols), start=1):
-        inversion = postprocessing.print_inversion(title, sol.x, sol.y, sol.T, dims[0])
+        inversion = postprocessing.print_probe_inversion(title, sol.x, sol.y, sol.T, probe)
+        panels.add_probes(axs[0][col], dims, probe)
         axs[0][col].set_title(title, size="medium")
         panels.add_boundary_conditions(axs[0][col], dims, bcs)
         axs[1][col].text(0.5, -0.08, f"{inversion:.3f}", transform=axs[1][col].transAxes, ha="center", va="top")
@@ -225,6 +245,32 @@ def single_panel(path, dims, bcs, draft=False, savepath="single_panel.svg"):
     return fig
 
 
+def flow_icon(path, dims, bcs, kind="heat", savepath=None, line_color="#fff6d8", line_scale=2.0, nlines=(1, 3), draft=False):
+    """
+    Bare, label-free picture of one flow for use as an icon: the temperature ("heat") or voltage ("charge") field
+    of the bifluid solution with bcs = (Teq, dT, dV) in the run path, with its streamlines in line_color and no
+    colorbars, text or scale bar. Saved with a transparent background; by default as flow_icon_<kind>.svg.
+    """
+    if kind not in ("heat", "charge"):
+        raise ValueError(f"unknown kind {kind!r}")
+    Teq, dT, dV = bcs
+    sol = load_solution(solution_files(path, "bifluid", dT, dV, 0, 0), dims)
+    fig, ax = plt.subplots(1, 1, figsize=(3, 3))
+    if kind == "heat":
+        style = panels.temp_style(Teq, dT, postprocessing.chamber_mean(sol.x, sol.T, dims[0]), draft=draft)
+        panels.density_plot(ax, dims, (sol.x, sol.y, sol.T), extend="both", **style)
+        flux = (sol.qx, sol.qy)
+    else:
+        style = panels.volt_style(postprocessing.chamber_mean(sol.x, sol.V, dims[0]), draft=draft)
+        panels.density_plot(ax, dims, (sol.x, sol.y, sol.V), extend="both", **style)
+        flux = (sol.jx, sol.jy)
+    streamlines.solenoidal_streamplot(ax, (sol.x, sol.y, *flux), dims, smooth=False, line_scale=line_scale,
+                                      color=line_color, nlines=nlines)
+    ax.axis("off")
+    fig.savefig(savepath or f"flow_icon_{kind}.svg", bbox_inches="tight", pad_inches=0.02, transparent=True)
+    return fig
+
+
 def no_net_charge_current(path, dims, bcs, draft=False, savepath="no_net_charge_current.png"):
     """Charge-current streamlines of the dT solution plus the multiple of the dV solution that cancels the net current."""
     a = dims[0]
@@ -309,9 +355,8 @@ def test_mean_value_property(dims, bcs, savepath="mean_value.pdf"):
 
 
 if __name__ == "__main__":
-    plt.style.use("michele.mplstyle")
-    font_manager.fontManager.addfont("Helvetica.ttf")
+    plt.style.use("publication.mplstyle")
     _dims = (0.5, 1.25, 6, 0.01)
     _bcs = (70, 0.1, -1)
     _dT, _dV = 0.1, 0
-    no_momentum_dissipation(_dims, _bcs, "no_du.svg")
+    convergence_test(_dims, _bcs)
