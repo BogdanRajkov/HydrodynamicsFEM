@@ -1,7 +1,7 @@
 import argparse
 import csv
-import numpy as np
 
+import numpy as np
 from scipy.interpolate import LinearNDInterpolator, NearestNDInterpolator
 
 regular_grid_suffix = "-linear-sparse.npy"
@@ -35,12 +35,12 @@ def get_data_grid(data, spacing):
     for coord in data[0], data[1]:
         lo = np.floor(coord.min() / spacing) * spacing
         hi = np.ceil(coord.max() / spacing) * spacing
-        grids.append(np.linspace(lo, hi, int(round((hi - lo) / spacing)) + 1))
+        grids.append(np.linspace(lo, hi, round((hi - lo) / spacing) + 1))
     return np.meshgrid(*grids, sparse=True, indexing="ij")
 
 
 def interpolate_regular(path, dims, data, method="linear", geometry="tunnel"):
-    a, b, R, d = dims
+    _, b, R, _ = dims
     print(f"{data.shape=}")
     points = data[(0, 1), :].T
     print("Creating interpolator...")
@@ -65,20 +65,7 @@ def interpolate_regular(path, dims, data, method="linear", geometry="tunnel"):
     data[:, :, 0] = xx
     data[:, :, 1] = yy
     np.save(path[:-4]+"-sparse-linear.npy", data)
-    return data
-
-
-def split_calculation(path, dims, spacing, nbatches):
-    a, _, R, d = dims
-    delimiters = np.linspace(-a, a+2*R-d, nbatches+1)
-    xx, yy = get_regular_grid(dims, spacing)
-    grid_indices = np.searchsorted(xx[:, 0], delimiters, side="right")
-    if grid_indices[0] == 1:
-        grid_indices[0] = 0
-
-    data = np.load(path[:-4] + triangular_grid_suffix).T
-    xgrid = data[0]
-    
+    return data    
 
 
 if __name__ == "__main__":
@@ -87,6 +74,5 @@ if __name__ == "__main__":
     parser.add_argument("--geometry", choices=["tunnel", "star", "bottle"], default="tunnel")
     args = parser.parse_args()
     dims = (0.5, 1.25, 6, 0.01)
-    # split_calculation(args.path, dims, 1e-2, 5)
     data = csv_to_npy(args.path).T
     interpolate_regular(args.path, dims, data, geometry=args.geometry)

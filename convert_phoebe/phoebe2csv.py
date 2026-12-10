@@ -1,18 +1,13 @@
-#!/usr/bin/python3
-# TODO: electron only
-
 import argparse
 import csv
 import json
 from typing import Any, Literal
 
-import numpy as np
-
-from tensor import Dimension, Tensor
-import tensor
 import ballistic_corrections
-
+import numpy as np
+import tensor
 from scipy.constants import e as eV
+from tensor import Tensor
 
 jsonDict = dict[str, Any]
 
@@ -71,32 +66,31 @@ def parse_input_file(path: str) -> dict[str, Any]:
     for filename in filenames:
         if filename == "prefix":
             continue
-        if filename not in out.keys():
+        if filename not in out:
             raise ValueError(f"Path to {filename} must be specified in the input file.")
 
-    for option in out.keys():
+    for option, value in out.items():
         if option in filenames or option == "outdir":
-            path = out[option]
+            path = value
             assert path[0] == path[-1] and path[0] in ("'", '"')
             out[option] = path[1:-1]
         elif option in ("isotropic", "momentum", "is_dense"):
-            value = out[option]
             if value in ("True", "true", "T"):
                 out[option] = True
             else:
                 out[option] = False
         elif option in ("dimension"):
-            out[option] = int(out[option])
+            out[option] = int(value)
         elif option in ("sample_size"):
-            value, unit = out[option]
+            value, unit = value
             out[option] = float(value)
-            if unit not in length_units.keys():
+            if unit not in length_units:
                 raise ValueError("Unknown unit!")
             out[option] *= length_units[unit]
         else:
             raise RuntimeError(f"Bogdan forgot to parse {option}!")
 
-    if "prefix" not in out.keys():
+    if "prefix" not in out:
         return out
 
     for filename in filenames + ["outdir"]:
@@ -152,13 +146,12 @@ def parse_command_line_arguments(name: str) -> dict[str, Any]:
 
 
 def load_json_file(filename: str) -> jsonDict:
-    f = open(filename, "r")
-    f_dict: jsonDict = json.load(f)
-    f.close()
+    with open(filename, "r") as f: 
+        f_dict: jsonDict = json.load(f)
     return f_dict
 
 
-def bifluid_coefficients(
+def bifluid_coefficients[Dimension](
     no_dim: Dimension, phoebe: dict[str, jsonDict], kind: str
 ) -> dict[str, Tensor[Any, Dimension]]:
     if kind not in ("electron", "phonon", "cross"):
@@ -284,7 +277,7 @@ def load_momentum_entry(tensor: Tensor, phoebe: dict[str, jsonDict], *args) -> N
         tensor.load_from_jsonDict(phoebe["transport"], *args)
 
 
-def momentum_contributions(
+def momentum_contributions[Dimension](
     no_dim: Dimension, phoebe: dict[str, jsonDict]
 ) -> dict[str, Tensor[Any, Dimension]]:
     transport_coefficients: dict[str, Tensor] = {}
@@ -437,12 +430,12 @@ def main():
         bulk_coeffs, spec_ball, args["sample_size"], args["is_dense"])
 
     # add coefficients that are not changed by ballistic corrections
-    for name in bulk_coeffs.keys():
+    for name, value in bulk_coeffs.items():
         if "MomentumDissipationRate" in name \
                 or "Tensor" in name \
                 or "SpecificMomentum" in name \
                 or name in ("U", "specificHeat", "temperature"):
-            effective[name] = bulk_coeffs[name]
+            effective[name] = value
     
     save_to_csv(args["outdir"] + "/bulk_coefficients.csv", bulk_coeffs)
     save_to_csv(args["outdir"] + "/effective_coefficients.csv", effective)

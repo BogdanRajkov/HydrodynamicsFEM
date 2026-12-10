@@ -1,8 +1,7 @@
-from typing import Any, Generic, Literal, Optional, TypeVar
+from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import NDArray
-# from ase.io import read
 from scipy.constants import e as eV
 from scipy.constants import k as kb
 from scipy.constants import physical_constants
@@ -13,19 +12,15 @@ bohrRadius = physical_constants["Bohr radius"][0]
 jsonDict = dict[str, Any]
 parsedDict = dict[str, Any]
 
-Rank = TypeVar("Rank", bound=Literal[0, 1, 2, 3, 4])
-Dimension = TypeVar("Dimension")
-
-
-class Tensor(Generic[Rank, Dimension]):
+class Tensor[Rank: Literal[0, 1, 2, 3, 4], Dimension]:
     unit: str
     rank: Rank
-    dimension: Optional[Dimension]
+    dimension: Dimension | None
     name: str
     components: NDArray[np.float64]
 
     def __init__(
-        self, rank: Rank, dimension: Optional[Dimension], unit: str, name: str = ""
+        self, rank: Rank, dimension: Dimension | None, unit: str, name: str = ""
     ):
         self.rank = rank
         self.dimension = dimension
@@ -39,7 +34,7 @@ class Tensor(Generic[Rank, Dimension]):
         phoebe_data: jsonDict,
         phoebe_name: str,
         phoebe_unit_name: str,
-        phoebe_unit: Optional[str] = None,
+        phoebe_unit: str | None = None,
         conversion_factor: float = 1,
     ) -> None:
         self.name = phoebe_name
@@ -59,10 +54,10 @@ class Tensor(Generic[Rank, Dimension]):
         # TODO: NumCalc > 1
         # also, momentum contributions' shape is currently (3,3)
         # instead of (numCalc, 3, 3), this will be fixed in Phoebe at some point
-        if "temperature" + "s" in phoebe_data.keys():
+        if "temperature" + "s" in phoebe_data:
             components = components[0]
-        elif "temperatures" not in phoebe_data.keys():
-            assert "temperature" in phoebe_data.keys()
+        elif "temperatures" not in phoebe_data:
+            assert "temperature" in phoebe_data
         if phoebe_unit != phoebe_data[phoebe_unit_name]:
             raise ValueError(
                 "The assumed Phoebe unit doesn't match Phoebe output for", phoebe_name

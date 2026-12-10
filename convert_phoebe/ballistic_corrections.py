@@ -1,16 +1,14 @@
 from typing import Any
 
 import numpy as np
+import tensor
 from numpy import newaxis as new
-from numpy.linalg import norm, inv
+from numpy.linalg import inv, norm
 from numpy.typing import NDArray
+from scipy.constants import e, hbar
 from scipy.constants import e as eV
 from scipy.constants import k as kb
-from scipy.constants import e, hbar
-
 from tensor import Tensor
-import tensor
-
 
 jsonDict = dict[str, Any]
 parsedDict = dict[str, Any]
@@ -63,7 +61,7 @@ def calculate_specific_ballistic_contributions(
         bandstructure_data[x]
         for x in ("particleType", "unitCellVolume", "energies", "velocities", "wavevectors")
     )
-    no_states, no_dim_in = velocities.shape
+    _, no_dim_in = velocities.shape
     
     prefix = particleType
 
