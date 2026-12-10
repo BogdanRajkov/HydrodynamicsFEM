@@ -77,7 +77,10 @@ python <repo>/convert_phoebe/phoebe2csv.py convert.p2c
 This writes `bulk_coefficients.csv` and `effective_coefficients.csv` (the bulk coefficients
 combined with ballistic corrections for the given `sample_size`). `prefix` is prepended to all
 file names and to `outdir`. Keys: the five JSON files, `outdir`, `sample_size` (value and
-unit), `is_dense`, `dimension`, `isotropic` and `momentum`.
+unit), `is_dense`, `dimension`, `isotropic` and `momentum`. Both older and newer Phoebe
+output can be read: the momentum contributions (`momentumSeebeck`,
+`momentumElectricalConductivity`) moved from the transport to the real-space coefficients
+file between Phoebe versions, and the converter looks in both.
 
 ### 2. Set up a run
 

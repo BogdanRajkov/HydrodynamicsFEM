@@ -270,6 +270,20 @@ def bifluid_coefficients(
     return transport_coefficients
 
 
+def load_momentum_entry(tensor: Tensor, phoebe: dict[str, jsonDict], *args) -> None:
+    """
+    Load a momentum contribution (momentumSeebeck, momentumElectricalConductivity) into tensor.
+    These entries moved between Phoebe versions: newer output has them in the real-space
+    coefficients file, older output in the transport coefficients file (there with an extra
+    leading numCalc axis, which load_from_jsonDict strips). Try the new location first.
+    args are passed on to Tensor.load_from_jsonDict.
+    """
+    try:
+        tensor.load_from_jsonDict(phoebe["realSpace"], *args)
+    except KeyError:
+        tensor.load_from_jsonDict(phoebe["transport"], *args)
+
+
 def momentum_contributions(
     no_dim: Dimension, phoebe: dict[str, jsonDict]
 ) -> dict[str, Tensor[Any, Dimension]]:
@@ -307,13 +321,14 @@ def momentum_contributions(
     #     "K",
     #     1e-6,
     # )
+    # the momentum entries moved from the transport to the real-space file in newer Phoebe versions
     momSeebeck = Tensor(2, no_dim, unit="V / K")
-    momSeebeck.load_from_jsonDict(
-        phoebe["realSpace"], "momentumSeebeck", "seebeckCoefficientUnit", "muV / K", 1e-6
+    load_momentum_entry(
+        momSeebeck, phoebe, "momentumSeebeck", "seebeckCoefficientUnit", "muV / K", 1e-6
     )
     momSigma = Tensor(2, no_dim, unit="S / m")
-    momSigma.load_from_jsonDict(
-        phoebe["realSpace"], "momentumElectricalConductivity", "electricalConductivityUnit"
+    load_momentum_entry(
+        momSigma, phoebe, "momentumElectricalConductivity", "electricalConductivityUnit"
     )
     transport_coefficients["electronSigmaS"].components = \
         momSigma.components @ momSeebeck.components
@@ -333,8 +348,9 @@ def momentum_contributions(
     transport_coefficients["electronElectricalConductivity"] = Tensor(
         rank=2, dimension=no_dim, unit="K"
     )
-    transport_coefficients["electronElectricalConductivity"].load_from_jsonDict(
-        phoebe["realSpace"], "momentumElectricalConductivity", "temperatureUnit"
+    load_momentum_entry(
+        transport_coefficients["electronElectricalConductivity"], phoebe,
+        "momentumElectricalConductivity", "temperatureUnit"
     )
 
     # print("elThCnd: ", transport_coefficients["electronThermalConductivity"].components)
