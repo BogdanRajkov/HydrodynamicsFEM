@@ -29,6 +29,7 @@ figures
 | `convert_phoebe/` | `phoebe2csv.py` (reads Phoebe JSON, writes CSV), `tensor.py`, `ballistic_corrections.py` |
 | `solve_vte/` | `bifluid.wls`, `diffusive.wls`, `mixed.wls` (solvers), `VTE_package.wl` (equations), `geometry_*.wl` (geometries), `csv2npy.py`, `setup_run.sh`, `run.sh`, `parallel.sh` |
 | `plot_figures/` | one module per geometry with its figures (`tunnel.py`, `star.py`, `bottle.py`), the shared `Geometry` interface and loader (`geometry.py`), and geometry-independent building blocks (`panels.py`, `postprocessing.py`, `streamlines.py`, `colorbar.py`) |
+| `example/` | a complete example run directory (strongly electron-doped graphite) |
 | `publication.mplstyle` | matplotlib style used by all figures |
 | `runs/` | run directories (not tracked by git) |
 
@@ -46,6 +47,32 @@ Three kinds of solution can be computed:
 ## Inputs
 
  Transport coefficients and bandstructures calculated by Phoebe, given as JSON files.
+
+## Quick start: the example run
+
+`example/` is a run directory for strongly electron-doped graphite at 70 K with the Phoebe output it was made from. The Phoebe JSON files are gzipped to keep
+the repository small. Unzip them first:
+
+```bash
+cd example/parameters
+gunzip -k *.json.gz
+python ../../convert_phoebe/phoebe2csv.py convert.p2c    # remakes the coefficient CSVs
+cd ../..
+```
+
+The resulting `bulk_coefficients.csv` and `effective_coefficients.csv` are already included,
+so this step only needs to be repeated after changing the input. To solve and plot:
+
+```bash
+solve_vte/setup_run.sh example        # writes example/run.conf; keeps the included cases.txt
+solve_vte/parallel.sh example         # solves the cases in example/cases.txt
+```
+
+The solutions are linked into `example/results/` (the raw output goes to
+`${FEMDATA:-$HOME/FEMdata}/example`) and can be loaded with
+`geometry.load_solution(postprocessing.solution_files("example", "bifluid", 0.1, -1, 0, 0), tunnel.Tunnel())`.
+Only the inputs in `example/` are tracked by git; everything the run scripts write there is
+ignored.
 
 ## Run directories
 
@@ -68,7 +95,8 @@ under runs/>`; set `FEMDATA`, or pass `--data-dir` to `setup_run.sh`, to put it 
 
 ### 1. Make the coefficients
 
-Write a `.p2c` input file next to the Phoebe JSON files and run, from that directory,
+Write a `.p2c` input file next to the Phoebe JSON files (see
+`example/parameters/convert.p2c`) and run, from that directory,
 
 ```bash
 python <repo>/convert_phoebe/phoebe2csv.py convert.p2c

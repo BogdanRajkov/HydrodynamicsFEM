@@ -1,0 +1,3 @@
+# One case per line for parallel.sh: kind followed by the arguments run.sh expects.
+bifluid   0.1 -1 0 0     # dT dV Ue0 Up0
+diffusive 0.1 -1         # dT dV

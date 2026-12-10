@@ -1,0 +1,19 @@
+# Input for convert_phoebe/phoebe2csv.py. These coefficient correspond to graphite at 70 K and 1e20 cm^-3 electron doping.
+# Run from this directory, after unzipping the JSON files (gunzip -k *.json.gz):
+#     python ../../convert_phoebe/phoebe2csv.py convert.p2c
+# Writes bulk_coefficients.csv and effective_coefficients.csv into this directory.
+prefix = "."
+
+transport_coefficients = "coupled_relaxons_transport_coefficients.json"
+real_space_coefficients = "coupled_relaxons_real_space_coefficients.json"
+viscosity = "coupled_relaxons_viscosity.json"
+electron_bandstructure = "electron_bandstructure.json"
+phonon_bandstructure = "phonon_bandstructure.json"
+outdir = "."
+
+sample_size = 0.52 um
+is_dense = False
+
+dimension = 2
+isotropic = True
+momentum = True

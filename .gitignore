@@ -6,6 +6,13 @@ __pycache__
 # run dirs
 runs/
 
+# example run: track only its inputs, not what setup_run.sh / run.sh generate
+example/*
+!example/parameters/
+!example/cases.txt
+# the unzipped JSON files (gunzip -k)
+example/parameters/*.json
+
 # plots/figures
 figs
 *png
