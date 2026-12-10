@@ -1,30 +1,30 @@
 """
-Figures for the fluid-mixing ("star") geometry of Appendix F (Fig. 7 of the paper), solved with
-solve_vte/geometry_star.wl.
+The fluid-mixing ("star") geometry of Appendix F (Fig. 7 of the paper), solved with
+solve_vte/geometry_star.wl: its Geometry class, its streamlines (a least-squares stream function, as
+the two arms make path integration unreliable), and its figures.
 
-Kept separate from plotting.py/panels.py because their device panels assume the tunnel-chamber
-geometry (x shift by a, chamber masks, streamline levels). Reused from there: Solution,
-solution_files and fill_nan_with_closest (postprocessing), simple_colorbar (colorbar) and the
-publication style.
-
-Coordinates are those of the solver: the wide channel is x in [0, l], y in [-w/2, w/2], and the two
-arms meet at the tip (0, 0). dims = ((l, w), (l1, w1, alpha), (l2, w2, beta)), as in geometry_star.wl.
-Fluxes are stored in W/um^2 (heat) and A/um^2 (charge); here they are plotted in mW/um^2 and mA/um^2.
+Coordinates are those of the solver (no x offset): the wide channel is x in [0, l], y in [-w/2, w/2],
+and the two arms meet at the tip (0, 0). dims = ((l, w), (l1, w1, alpha), (l2, w2, beta)), as in
+geometry_star.wl. Fluxes are stored in W/um^2 (heat) and A/um^2 (charge); here they are loaded and
+plotted in mW/um^2 and mA/um^2 (flux_scale=MILLI).
 """
 import os
 from dataclasses import dataclass
+from typing import Any, ClassVar
 
 import matplotlib.pyplot as plt
 import numpy as np
 import scipy.integrate
 import scipy.sparse
 import scipy.sparse.linalg
+from colorbar import simple_colorbar
+from geometry import Geometry, load_solution
 from matplotlib import axes, ticker
+from matplotlib.colors import Normalize
 from matplotlib.patches import Polygon as PolygonPatch
 from matplotlib.path import Path
-
-from colorbar import simple_colorbar
-from postprocessing import Solution, fill_nan_with_closest, solution_files
+from postprocessing import Solution, solution_files
+from streamlines import smooth_flux
 
 STAR_DIMS = ((3, 2), (5, 1, np.pi / 10), (5, 1, np.pi / 10))
 MILLI = 1e3  # W -> mW, A -> mA
@@ -49,7 +49,7 @@ class Arm:
 
 
 def arms(dims) -> tuple[Arm, Arm]:
-    (l, w), (l1, w1, a), (l2, w2, b) = dims
+    (_, w), (l1, w1, a), (l2, w2, b) = dims
     upper = Arm(np.array([0., w/2 - w1]), np.array([-np.cos(a), np.sin(a)]), np.array([np.sin(a), np.cos(a)]), l1, w1)
     lower = Arm(np.array([0., w2 - w/2]), np.array([-np.cos(b), -np.sin(b)]), np.array([np.sin(b), -np.cos(b)]), l2, w2)
     return upper, lower
@@ -97,33 +97,61 @@ def inside(dims, x, y, eps=1e-9) -> np.ndarray:
     return res.reshape(np.broadcast(x, y).shape)
 
 
+@dataclass(frozen=True)
+class Star(Geometry):
+    """
+    The star geometry with dims ((l, w), (l1, w1, alpha), (l2, w2, beta)). Solutions are loaded with the shared
+    loader (geometry.Geometry.load); the linear interpolation leaves NaNs only outside the convex hull of the
+    mesh, i.e. a few grid points on the edge at most, which take the nearest value.
+    """
+    dims: tuple = STAR_DIMS
+    mask_eps: ClassVar[float] = 1e-9
+    default_nlines: ClassVar[int] = 9
+
+    def extent(self):
+        v = outline(self.dims)
+        return (float(v[:, 0].min()), float(v[:, 1].min())), (float(v[:, 0].max()), float(v[:, 1].max()))
+
+    def mask(self, x, y, eps=None):
+        return ~inside(self.dims, x, y, self.mask_eps if eps is None else eps)
+
+    def streamplot(self, ax, x, y, ux, uy, *, nlines=None, color="white", line_scale=1.0, smooth: bool|int=False,
+                   arrow_xs=(-3.6, -1.4, 2.2), arrowlength=0.05, linewidth=0.6):
+        """
+        Streamlines from the least-squares stream function, nlines of them split between the arms by flux, with
+        arrowheads where they cross the x values in arrow_xs. line_scale multiplies linewidth and arrowlength.
+        No smoothing by default.
+        """
+        nlines = self.default_nlines if nlines is None else nlines
+        ux, uy = smooth_flux(ux, uy, smooth)
+        psi, fluxes = stream_function(x, y, ux, uy, self.dims)
+        levels = streamline_levels(x, y, psi, fluxes["lower"], nlines)
+        cs = ax.contour(x, y, psi, levels=levels, colors=color, linewidths=linewidth*line_scale, linestyles="solid")
+        _add_arrows(ax, cs, x, y, ux, uy, arrow_xs, color, arrowlength*line_scale)
+        return psi
+
+    def format_axes(self, ax):
+        format_star_axes(ax)
+
+    def add_outline(self, ax, **kwargs):
+        add_outline(ax, self.dims, **kwargs)
+
+    def add_boundary_conditions(self, ax, bcs, **kwargs):
+        """bcs = (Teq, dT, dV): the upper arm at Teq+dT and 0 mV, the lower arm at Teq and -dV, the wide channel at Teq-dT and +dV."""
+        add_terminals(ax, self.dims, terminal_labels(bcs), **kwargs)
+
+
+def as_star(geometry) -> Star:
+    """A Star from a Star or a dims tuple."""
+    return geometry if isinstance(geometry, Star) else Star(geometry)
+
+
+def terminal_labels(bcs) -> dict[str, str]:
+    Teq, dT, dV = bcs
+    return {"upper": f"{Teq+dT:g} K\n0 mV", "lower": f"{Teq:g} K\n{-dV:g} mV", "wide": f"{Teq-dT:g} K\n{dV:g} mV"}
+
+
 # ---data---
-def load_star(path, dims, nvar=None) -> np.ma.MaskedArray:
-    """Load a *-sparse-linear.npy file as (x, y, var1, ...) with everything outside the device masked."""
-    data = np.moveaxis(np.load(path), -1, 0)
-    if nvar is not None:
-        data = data[:2+nvar]
-    x, y = data[:2]
-    mask = ~inside(dims, x, y)
-    for it in range(2, data.shape[0]):
-        # the linear interpolation leaves NaNs only outside the convex hull of the mesh, i.e. a few
-        # grid points on the edge at most; take the nearest value there
-        if np.isnan(data[it][~mask]).any():
-            data[it] = fill_nan_with_closest(data[it])
-    full_mask = np.broadcast_to(mask, data.shape).copy()
-    full_mask[:2] = False
-    return np.ma.masked_array(data, full_mask)
-
-
-def load_star_solution(files, dims) -> Solution:
-    """Like postprocessing.load_solution, for the star geometry. V in mV, fluxes in mW/um^2 and mA/um^2."""
-    main, heat, charge = files
-    x, y, T, V = load_star(main, dims, 2)
-    qx, qy = load_star(heat, dims, 2)[2:4]
-    jx, jy = load_star(charge, dims, 2)[2:4]
-    return Solution(x, y, T, V * 1000, qx * MILLI, qy * MILLI, jx * MILLI, jy * MILLI)
-
-
 def section(sol: Solution, field: str, x0: float):
     """y and the x component of the heat (field="q") or charge ("j") flux along the vertical line x = x0."""
     ix = np.argmin(np.abs(sol.x[:, 0] - x0))
@@ -202,7 +230,7 @@ def stream_function(x, y, ux, uy, dims) -> tuple[np.ma.MaskedArray, dict[str, fl
     A = scipy.sparse.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))),
                                 shape=(len(rhs), index.max() + 1))
     solution = scipy.sparse.linalg.spsolve((A.T @ A).tocsc(), A.T @ np.array(rhs))
-    psi[~mask] = solution
+    psi[~mask] = solution  # type: ignore
     return np.ma.masked_array(psi, mask), fluxes
 
 
@@ -227,24 +255,22 @@ def streamline_levels(x, y, psi, lower_flux, nlines=9):
 
 
 # ---panels---
-def flux_panel(ax: axes.Axes, sol: Solution, dims, field: str, cmap, norm, nlines=9, line_color="white",
+def flux_panel(ax: axes.Axes, sol: Solution, star, field: str, cmap, norm, nlines=9, line_color="white",
                arrow_xs=(-3.6, -1.4, 2.2), arrowlength=0.05):
     """|flux| as a colour map with streamlines and arrowheads; field is "q" or "j". See streamline_levels."""
+    star = as_star(star)
     ux, uy = getattr(sol, field + "x"), getattr(sol, field + "y")
     mag = np.ma.sqrt(ux**2 + uy**2)
     ax.pcolormesh(sol.x, sol.y, mag, cmap=cmap, norm=norm, shading="nearest", rasterized=True, zorder=-2)
-
-    psi, fluxes = stream_function(sol.x, sol.y, ux, uy, dims)
-    levels = streamline_levels(sol.x, sol.y, psi, fluxes["lower"], nlines)
-    cs = ax.contour(sol.x, sol.y, psi, levels=levels, colors=line_color, linewidths=0.6, linestyles="solid")
-    _add_arrows(ax, cs, sol, ux, uy, arrow_xs, line_color, arrowlength)
+    psi = star.streamplot(ax, sol.x, sol.y, ux, uy, nlines=nlines, color=line_color, arrow_xs=arrow_xs,
+                          arrowlength=arrowlength)
     ax.set_aspect("equal")
     return psi
 
 
-def _add_arrows(ax, contours, sol: Solution, ux, uy, arrow_xs, color, arrowlength):
+def _add_arrows(ax, contours, x, y, ux, uy, arrow_xs, color, arrowlength):
     """An arrowhead on every streamline at each x in arrow_xs, pointing along the flux."""
-    xs, ys = sol.x[:, 0], sol.y[0, :]
+    xs, ys = x[:, 0], y[0, :]
     pos, vec = [], []
     for path in contours.get_paths():
         # use the path's own vertices, split into its separate lines at each MOVETO; path.to_polygons()
@@ -278,7 +304,7 @@ def add_terminals(ax: axes.Axes, dims, labels: dict[str, str], depth=1.5, fontsi
         ax.add_patch(PolygonPatch(corners, closed=True, fc=TERMINAL_COLORS[name], ec="none", zorder=1))
         # label in the part of the box inside the axes (the arms' boxes are cut at x = -6)
         centre = (p1 + p2) / 2 + min(depth, 1.0) / 2 * out
-        ax.text(*centre, labels[name], color="white", fontsize=fontsize, ha="center", va="center",
+        ax.text(centre[0], centre[1], labels[name], color="white", fontsize=fontsize, ha="center", va="center",
                 zorder=4, linespacing=1.1)
 
 
@@ -319,26 +345,27 @@ def figure_7(run_dir, bcs=(70, 5, 5), dims=STAR_DIMS, section_x=1.0, savepath="f
     channel at Teq-dT and +dV (dT in K, dV in mV). The colour ranges default to 0 up to the
     99.5th percentile of both solutions.
     """
-    Teq, dT, dV = bcs
-    vte = load_star_solution(solution_files(run_dir, "bifluid", dT, dV, 0, 0), dims)
-    dte = load_star_solution(solution_files(run_dir, "diffusive", dT, dV), dims)
+    _, dT, dV = bcs
+    star = as_star(dims)
+    vte = load_solution(solution_files(run_dir, "bifluid", dT, dV, 0, 0), star, flux_scale=MILLI)
+    dte = load_solution(solution_files(run_dir, "diffusive", dT, dV), star, flux_scale=MILLI)
 
     with plt.style.context(STYLE), plt.rc_context({"font.size": 8, "axes.labelsize": 8, "legend.fontsize": 7}):
         fig = plt.figure(figsize=(7.0, 3.25), layout="constrained")
         gs = fig.add_gridspec(2, 4, width_ratios=(10, 10, 0.45, 4.3), wspace=0.04, hspace=0.04)
-        labels = {"upper": f"{Teq+dT:g} K\n0 mV", "lower": f"{Teq:g} K\n{-dV:g} mV", "wide": f"{Teq-dT:g} K\n{dV:g} mV"}
 
         rows = (("q", "heat", "magma", q_range, "|Q| [mW/μm²]", r"$Q_x$ [mW/μm²]", 1),
                 ("j", "charge", "viridis", j_range, "|J| [mA/μm²]", r"$-J_x$ [mA/μm²]", -1))
         letters = iter("abcdef")
         for r, (field, name, cmap, rng, cbar_title, prof_label, sign) in enumerate(rows):
+            vmax: Any
             mags = [np.ma.sqrt(getattr(s, field + "x")**2 + getattr(s, field + "y")**2) for s in (vte, dte)]
             vmin, vmax = rng if rng is not None else _nice_range(mags)
-            norm = plt.Normalize(vmin, vmax)
+            norm = Normalize(vmin, vmax)
             dev_axes = [fig.add_subplot(gs[r, c]) for c in (0, 1)]
             for c, (ax, sol, model) in enumerate(zip(dev_axes, (vte, dte), ("VTE", "DTE"))):
-                flux_panel(ax, sol, dims, field, cmap, norm)
-                add_terminals(ax, dims, labels)
+                flux_panel(ax, sol, star, field, cmap, norm)
+                star.add_boundary_conditions(ax, bcs)
                 ax.axvline(section_x, color=SECTION_COLOR, lw=1.2, ls="-" if model == "VTE" else "--", zorder=3)
                 ax.text(0.97, 0.93, f"({next(letters)}) {model},\n{name} flux", transform=ax.transAxes,
                         ha="right", va="top", fontsize=7)
@@ -355,7 +382,7 @@ def figure_7(run_dir, bcs=(70, 5, 5), dims=STAR_DIMS, section_x=1.0, savepath="f
             for sol, model, ls in ((vte, "VTE", "-"), (dte, "DTE", "--")):
                 yy, comp = section(sol, field, section_x)
                 pax.plot(yy, sign * comp, color=SECTION_COLOR, ls=ls, lw=1.5, label=f"{model} {name}")
-            pax.set_xlim(-dims[0][1]/2, dims[0][1]/2)
+            pax.set_xlim(-star.dims[0][1]/2, star.dims[0][1]/2)
             pax.set_ylim(0, 1.2 * pax.get_ylim()[1])
             pax.set_ylabel(prof_label)
             pax.legend(loc="lower center", fontsize=7)
@@ -370,15 +397,16 @@ def figure_7(run_dir, bcs=(70, 5, 5), dims=STAR_DIMS, section_x=1.0, savepath="f
 
 def check(run_dir, dims=STAR_DIMS, bcs=(70, 5, 5)):
     """Print flux conservation (lower + upper = wide) and the terminal values of T and V for both solutions."""
-    Teq, dT, dV = bcs
+    _, dT, dV = bcs
+    star = as_star(dims)
     for kind, files in (("bifluid", solution_files(run_dir, "bifluid", dT, dV, 0, 0)),
                         ("diffusive", solution_files(run_dir, "diffusive", dT, dV))):
-        sol = load_star_solution(files, dims)
+        sol = load_solution(files, star, flux_scale=MILLI)
         for field in ("q", "j"):
-            _, f = stream_function(sol.x, sol.y, getattr(sol, field + "x"), getattr(sol, field + "y"), dims)
+            _, f = stream_function(sol.x, sol.y, getattr(sol, field + "x"), getattr(sol, field + "y"), star.dims)
             print(f"{kind:9s} {field}: lower {f['lower']:.5g} + upper {f['upper']:.5g} = {f['lower'] + f['upper']:.5g}"
                   f" vs wide {f['wide']:.5g} (mW or mA per um of depth)")
-        for name, (p1, p2, out) in terminals(dims).items():
+        for name, (p1, p2, out) in terminals(star.dims).items():
             mid = (p1 + p2) / 2 - 0.02 * out
             ix, iy = np.argmin(np.abs(sol.x[:, 0] - mid[0])), np.argmin(np.abs(sol.y[0] - mid[1]))
             print(f"    {name:5s} terminal: T = {sol.T[ix, iy]:.4f} K, V = {sol.V[ix, iy]:.4f} mV")

@@ -1,20 +1,17 @@
+import itertools
+from collections.abc import Callable
+from typing import Any, Literal
+
 import matplotlib.pyplot as plt
-import matplotlib as mpl
 import numpy as np
-
-from matplotlib import colors, ticker, cm, colorbar, axes
-from typing import Any, Callable, Type, Literal
-
-# import cmocean
-# import palettable.cartocolors.diverging as div
-# import palettable
+from matplotlib import axes, cm, colors, ticker
 
 
 def get_cvals(eq, bc, div, av, delta, prefactor):
     return [eq-bc, eq-bc/div, av-prefactor*delta*bc/12.5, av-delta*bc/12.5, av+delta*bc/12.5, av+prefactor*delta*bc/12.5, eq+bc/div, eq+bc]
 
 
-def cmap_norm_levels(clrs: np.ndarray | list[str], cvals, norm_class: Type[colors.Normalize]=colors.Normalize, nclrs=None, draft=False):
+def cmap_norm_levels(clrs: np.ndarray | list[str], cvals, norm_class: type[colors.Normalize]=colors.Normalize, nclrs=None, draft=False):
     norm = norm_class(vmin=cvals[0], vmax=cvals[-1], clip=True)
 
     assert len(clrs) == len(cvals)
@@ -36,7 +33,7 @@ def cmap_norm_levels(clrs: np.ndarray | list[str], cvals, norm_class: Type[color
     else:
         space = np.linspace
     levels = []
-    for c1, c2 in zip(cvals[:-1], cvals[1:]):
+    for c1, c2 in itertools.pairwise(cvals):
         levels += list(space(c1, c2, nlevels, endpoint=False))
     levels = ticker.FixedLocator(levels)  # type: ignore
     tuples: Any = list(zip(map(norm,cvals), clrs))
@@ -46,7 +43,7 @@ def cmap_norm_levels(clrs: np.ndarray | list[str], cvals, norm_class: Type[color
     return {"cmap": cmap, "norm": norm, "locator": levels}
 
 
-def simple_colorbar(ax: axes.Axes, clrs, cvals: list[float], ticks: tuple[float, ...] | None=None, formatter: Callable[[float | str], str]=str, norm_class: Type[colors.Normalize]=colors.Normalize, title: str | None=None, title_loc: Literal["left", "center", "right"]="left"):
+def simple_colorbar(ax: axes.Axes, clrs, cvals: list[float], ticks: tuple[float, ...] | None=None, formatter: Callable[[float | str], str]=str, norm_class: type[colors.Normalize]=colors.Normalize, title: str | None=None, title_loc: Literal["left", "center", "right"]="left"):
     color_kwargs = cmap_norm_levels(clrs, cvals, norm_class=norm_class)
     vmin, vmax = cvals[0], cvals[-1]
     plt.colorbar(cm.ScalarMappable(cmap=color_kwargs["cmap"], norm=color_kwargs["norm"]), cax=ax)
@@ -58,28 +55,11 @@ def simple_colorbar(ax: axes.Axes, clrs, cvals: list[float], ticks: tuple[float,
         ax.set_title(title, pad=10, loc=title_loc)  # type:ignore
 
 
-def discrete_colorbar(ax, clrs):
-    nclrs = len(clrs)
-    cmap = colors.LinearSegmentedColormap.from_list("", clrs, nclrs)
-    bounds: Any = np.linspace(0, nclrs, nclrs+1)
-    norm = colors.BoundaryNorm(bounds, nclrs)
-    colorbar.Colorbar(ax, cmap=cmap, norm=norm, spacing="proportional", ticks=bounds, boundaries=bounds)
-
-
 def fancy_colorbar(ax: axes.Axes, clrs, cvals: list[float], formatter: Callable[[float | str], str]=str):
     simple_colorbar(ax, clrs, cvals, formatter=formatter)
-    t1, t2 = ax.get_yticklabels(minor=False)
-    # t1.set_color(clrs[0])
-    # t2.set_color(clrs[-1])
     return ax
     
 
-cmaps = mpl.colormaps
-charge_cmap = cmaps["viridis"]
-# charge_cmap = cmocean.cm.cmap_d["curl"]
-# charge_cmap = div.Temps_7.get_mpl_colormap()  # type:ignore
-# charge_cmap = palettable.cubehelix.red_16.get_mpl_colormap()
-charge_colors = np.array([charge_cmap(x) for x in np.linspace(0, 1, 8)])
 temp_colors = ["midnightblue", "#1a61bf", "#006bcf", "#1ea5b4", "orange", "#e65727", "#ce1e41", "maroon"]
 
 
@@ -102,10 +82,10 @@ def nested_colorbars(root_ax: axes.Axes, naxes, clrs, cvals, **kwargs):
     root_ax.tick_params(
         which="both",
     )
-    if "title" in kwargs.keys():
+    if "title" in kwargs:
         root_ax.set_ylabel(kwargs["title"], size="medium", labelpad=5)
     create_kwargs: dict[str, Any] = {}
-    if "rel_widths" in kwargs.keys():
+    if "rel_widths" in kwargs:
         create_kwargs["rel_widths"] = kwargs["rel_widths"]
     axs = create_cbar_axes(root_ax, naxes, **create_kwargs)
 
@@ -115,8 +95,8 @@ def nested_colorbars(root_ax: axes.Axes, naxes, clrs, cvals, **kwargs):
         tick_kwargs["label" + key] = False
     root_ax.tick_params(axis="both", which="both", **tick_kwargs)
     for it, ax in enumerate(axs):
-        start, end = (it, len(cvals)-it) if "indices" not in kwargs.keys() else kwargs["indices"][it]
-        formatter: Callable[[float | str], str] = str if "label_formatter" not in kwargs.keys() else kwargs["label_formatter"]
+        start, end = (it, len(cvals)-it) if "indices" not in kwargs else kwargs["indices"][it]
+        formatter: Callable[[float | str], str] = kwargs.get("label_formatter", str)
         fancy_colorbar(ax, clrs[start:end], cvals[start:end], formatter=formatter)
         ax.tick_params(axis="both", which="minor", **tick_kwargs)
 
@@ -130,5 +110,4 @@ if __name__ == "__main__":
     _fig, ax = plt.subplots(1, 1, figsize=(1, 4))
     # def _label_formatter()
     nested_colorbars(ax, 3, temp_colors, get_cvals(70, 12.5, 2.5, 70, 0.04, 10), title="Temperature")
-    # discrete_colorbar(ax, cmaps["viridis"](np.linspace(0, 1, 8)))
     _fig.savefig("colorbar.svg")
