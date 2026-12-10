@@ -8,7 +8,7 @@
    run_dir      run directory; coefficients are read from <run_dir>/parameters/
    results_dir  where solutions.csv, Q.csv and J.csv are written (created if missing)
    dT [K], dV [mV]  thermal and voltage boundary conditions
-   geometry     tunnel (default) or star; selects geometry_<geometry>.wl and its dimensions
+   geometry     tunnel (default), star or bottle; selects geometry_<geometry>.wl and its dimensions
    slip_factor  factor on the slip viscosity within viscBound of the walls (default 0.001;
                 1 means no slip layer, i.e. the full viscosity up to the no-slip walls)
    Relative paths are resolved against the current working directory. *)
@@ -32,6 +32,10 @@ Switch[geometry,
     "tunnel", dims = {0.5, 1.25, 6, 0.01}; {a,b,R,d} = dims; eLength = R/30,
     (* Fig. 7 of the paper: {{l, w}, {l1, w1, alpha}, {l2, w2, beta}}, see geometry_star.wl *)
     "star", dims = {{3, 2}, {5, 1, Pi/10}, {5, 1, Pi/10}}; eLength = 0.1,
+    (* {length, width}: the rounded inner corners are at (l/5, w/3) and (l/5, 2w/3), i.e. (3, 3) and
+       (3, 6) um, as described in geometry_bottle.wl. Its emesh sets its own cell size (l/40) and has no
+       refined wall layer, and its SetSlipFactor sets SlipFactor = 1 everywhere (no slip layer). *)
+    "bottle", dims = {15, 9}; eLength = dims[[1]]/40,
     _, Print["unknown geometry: " <> geometry]; Exit[1]];
 goal = 10;
 
@@ -65,7 +69,8 @@ ClearAll[Qdelta,QEl,QPh,QTot,Jdelta,JD,JTot];
 (* ::Input::Initialization:: *)
 DiffData = Import[dataDirectory <> "effective_coefficients.csv", "Dataset", HeaderLines -> {0, 1}];
 DiffParameters = Composition[AddAlpha, ImportCSV][DiffData];
-mesh = emesh[dims, viscBound, bLength, eLength];
+(* the bottle geometry's emesh takes only (length, width) *)
+mesh = If[geometry == "bottle", emesh @@ dims, emesh[dims, viscBound, bLength, eLength]];
 AssociateTo[DiffParameters, "NoMarkers" -> Max[NDSolve`FEM`ElementMarkers[mesh["BoundaryElements"]]]];
 DiffParameters["Seebeck"] = {{1, 0}, {0, 1}}*(#\[Alpha][[1, 1]]/#\[Sigma][[1, 1]]/#Teq) &@ DiffParameters;
 

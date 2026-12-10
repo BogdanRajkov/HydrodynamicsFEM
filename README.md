@@ -28,7 +28,7 @@ figures
 |---|---|
 | `convert_phoebe/` | `phoebe2csv.py` (reads Phoebe JSON, writes CSV), `tensor.py`, `ballistic_corrections.py` |
 | `solve_vte/` | `bifluid.wls`, `diffusive.wls`, `mixed.wls` (solvers), `VTE_package.wl` (equations), `geometry_*.wl` (geometries), `csv2npy.py`, `setup_run.sh`, `run.sh`, `parallel.sh` |
-| `plot_figures/` | one module per geometry with its figures (`tunnel.py`, `star.py`), the shared `Geometry` interface and loader (`geometry.py`), and geometry-independent building blocks (`panels.py`, `postprocessing.py`, `streamlines.py`, `colorbar.py`) |
+| `plot_figures/` | one module per geometry with its figures (`tunnel.py`, `star.py`, `bottle.py`), the shared `Geometry` interface and loader (`geometry.py`), and geometry-independent building blocks (`panels.py`, `postprocessing.py`, `streamlines.py`, `colorbar.py`) |
 | `publication.mplstyle` | matplotlib style used by all figures |
 | `runs/` | run directories (not tracked by git) |
 
@@ -84,14 +84,15 @@ unit), `is_dense`, `dimension`, `isotropic` and `momentum`.
 ```bash
 mkdir -p runs/myrun/parameters
 cp effective_coefficients.csv runs/myrun/parameters/
-solve_vte/setup_run.sh runs/myrun [--geometry tunnel|star] [--slip-factor X] [--data-dir DIR]
+solve_vte/setup_run.sh runs/myrun [--geometry tunnel|star|bottle] [--slip-factor X] [--data-dir DIR]
 ```
 
 `setup_run.sh` is safe to repeat: it never touches existing cases, results or data, and keeps
 `run.conf` and `cases.txt` unless given `-f`.
 
 - `--geometry` chooses `solve_vte/geometry_<name>.wl`; the default is `tunnel`
-  (a tunnel opening into a circular chamber).
+  (a tunnel opening into a circular chamber). `bottle` (a rectangle narrowing into a neck) is
+  only supported by the diffusive solver.
 - `--slip-factor` multiplies the slip part of the viscosity within `viscBound` (0.1 μm) of
   the walls; the default is 0.001, and 1 means no slip layer.
 
@@ -133,6 +134,7 @@ that geometry:
 |---|---|---|
 | `tunnel.py` | `Tunnel(a, b, R, d)`: tunnel opening into a circular chamber | device grids (VTE vs DTE, convergence test, ...), inversion and line plots |
 | `star.py` | `Star(dims)`: fluid-mixing device | `figure_7` (Fig. 7 of the paper) |
+| `bottle.py` | `Bottle(l1, l2, w1, w2)`: rectangle with a neck | `sf2` (Supplementary Fig. 2 of the VHE paper, from VHE solution files) |
 
 A geometry describes its shape (`mask`, `extent`), how its solutions are loaded, and how its
 panels are drawn (`streamplot`, `format_axes`, scale bar, boundary-condition labels). The
@@ -147,6 +149,7 @@ tunnel spans 0 <= x <= 2a.
 ```bash
 .venv/bin/python plot_figures/tunnel.py                  # figure selected in its __main__ block
 .venv/bin/python plot_figures/star.py runs/star/351xk-27xq
+.venv/bin/python plot_figures/bottle.py <VHE sf2_data directory>
 ```
 
 The style file is found relative to the scripts; output files are written to the working

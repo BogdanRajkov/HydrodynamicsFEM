@@ -84,7 +84,7 @@ def split_calculation(path, dims, spacing, nbatches):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("path")
-    parser.add_argument("--geometry", choices=["tunnel", "star"], default="tunnel")
+    parser.add_argument("--geometry", choices=["tunnel", "star", "bottle"], default="tunnel")
     args = parser.parse_args()
     dims = (0.5, 1.25, 6, 0.01)
     # split_calculation(args.path, dims, 1e-2, 5)

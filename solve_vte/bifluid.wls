@@ -9,7 +9,7 @@
    results_dir  where solutions.csv, Q.csv and J.csv are written (created if missing)
    dT [K], dV [mV]  thermal and voltage boundary conditions
    Ue0, Up0     electron and phonon velocity boundary conditions
-   geometry     tunnel (default) or star; selects geometry_<geometry>.wl and its dimensions
+   geometry     tunnel (default) or star (bottle: diffusive.wls only); selects geometry_<geometry>.wl
    slip_factor  factor on the slip viscosity within viscBound of the walls (default 0.001;
                 1 means no slip layer, i.e. the full viscosity up to the no-slip walls)
    Relative paths are resolved against the current working directory. *)
@@ -34,6 +34,9 @@ Switch[geometry,
     "tunnel", dims = {0.5, 1.25, 6, 0.01}; {a,b,R,d} = dims; eLength = R/50,
     (* Fig. 7 of the paper: {{l, w}, {l1, w1, alpha}, {l2, w2, beta}}, see geometry_star.wl *)
     "star", dims = {{3, 2}, {5, 1, Pi/10}, {5, 1, Pi/10}}; eLength = 0.1,
+    (* geometry_bottle.wl's bifluid and mixed DirichletBCs take no velocity boundary conditions
+       (and its bifluid no-slip condition is commented out), so only diffusive.wls supports it *)
+    "bottle", Print["the bottle geometry is only supported by diffusive.wls"]; Exit[1],
     _, Print["unknown geometry: " <> geometry]; Exit[1]];
 goal = 10;
 
